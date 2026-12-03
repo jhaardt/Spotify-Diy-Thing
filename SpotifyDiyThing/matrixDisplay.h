@@ -62,6 +62,10 @@ fs::File myfile;
 
 void * myOpen(const char *filename, int32_t *size) {
   myfile = SPIFFS.open(filename);
+  if (!myfile) {
+    *size = 0;
+    return nullptr;
+  }
   *size = myfile.size();
   return &myfile;
 }
@@ -134,44 +138,82 @@ class MatrixDisplay: public SpotifyDisplay {
     //Image Related
     void clearImage() {
       dma_display->fillScreen(myBLACK);
+      playbackPausedOverlayVisible = false;
     }
 
     boolean processImageInfo(CurrentlyPlaying currentlyPlaying) {
-      SpotifyImage currentlyPlayingSmallImage = currentlyPlaying.albumImages[currentlyPlaying.numImages - 1];
-      if (!albumDisplayed || !isSameAlbum(currentlyPlayingSmallImage.url)) {
-        // We have a differenent album than we currently have displayed
+      SpotifyImage selectedImage;
+      if (!selectAlbumImage(currentlyPlaying, currentlyPlaying.numImages - 1, selectedImage)) {
+        return clearAlbumArtInfo();
+      }
+
+      if (!albumDisplayed || !isSameAlbum(selectedImage.url)) {
         albumDisplayed = false;
-        setImageHeight(currentlyPlayingSmallImage.height);
-        setImageWidth(currentlyPlayingSmallImage.width);
-        setAlbumArtUrl(currentlyPlayingSmallImage.url);
-        return true;
+        if (setAlbumArtUrl(selectedImage.url)) {
+          setImageHeight(selectedImage.height > 0 ? selectedImage.height : panelResY);
+          setImageWidth(selectedImage.width > 0 ? selectedImage.width : panelResX);
+          return true;
+        }
+
+        return clearAlbumArtInfo();
       }
 
       return false;
     }
 
     int displayImage() {
+      if (getAlbumArtUrl()[0] == '\0') {
+        return 0;
+      }
+
       int imageStatus = displayImageUsingFile(_albumArtUrl);
       Serial.print("imageStatus: ");
       Serial.println(imageStatus);
-      if (imageStatus) {
+      if (imageStatus == 1) {
         albumDisplayed = true;
+        playbackPausedOverlayVisible = false;
         return imageStatus;
       }
 
       return imageStatus;
     }
 
+    void setPlaybackPaused(bool paused) {
+      if (!albumDisplayed || getAlbumArtUrl()[0] == '\0' || paused == playbackPausedOverlayVisible) {
+        return;
+      }
 
+      if (!paused) {
+        if (drawImagefromFile(ALBUM_ART) == 1) {
+          playbackPausedOverlayVisible = false;
+        }
+        return;
+      }
 
-    //NFC tag messages
-    void markDisplayAsTagRead() {
-      dma_display->drawRect(1, 1, dma_display->width() - 2, dma_display->height() - 2, dma_display->color444(0, 0, 255));
-      dma_display->drawRect(2, 2, dma_display->width() - 4, dma_display->height() - 4, dma_display->color444(255, 0, 0));
-    }
-    void markDisplayAsTagWritten() {
-      dma_display->drawRect(1, 1, dma_display->width() - 2, dma_display->height() - 2, dma_display->color444(255, 0, 255));
-      dma_display->drawRect(2, 2, dma_display->width() - 4, dma_display->height() - 4, dma_display->color444(0, 255, 0));
+      int iconSize = imageWidth < imageHeight ? imageWidth : imageHeight;
+      iconSize /= 2;
+      if (iconSize > 32) {
+        iconSize = 32;
+      }
+      if (iconSize < 12) {
+        iconSize = 12;
+      }
+
+      int centerX = imageWidth / 2;
+      int centerY = imageHeight / 2;
+      uint16_t black = dma_display->color565(0, 0, 0);
+      uint16_t white = dma_display->color565(255, 255, 255);
+      dma_display->fillRoundRect(centerX - iconSize / 2, centerY - iconSize / 2, iconSize, iconSize, 5, black);
+
+      int barWidth = iconSize / 6;
+      if (barWidth < 2) {
+        barWidth = 2;
+      }
+      int barHeight = iconSize / 2;
+      int barY = centerY - barHeight / 2;
+      dma_display->fillRect(centerX - barWidth - 2, barY, barWidth, barHeight, white);
+      dma_display->fillRect(centerX + 2, barY, barWidth, barHeight, white);
+      playbackPausedOverlayVisible = true;
     }
 
     void drawWifiManagerMessage(WiFiManager *myWiFiManager) {
@@ -229,12 +271,21 @@ class MatrixDisplay: public SpotifyDisplay {
         return -1;
       }
 
-      // Spotify uses a different cert for the Image server, so we need to swap to that for the call
+      // Lock Spotify client while downloading album art
+      if (!lockSpotifyClient())
+      {
+        f.close();
+        Serial.println("Failed to lock Spotify client for album art");
+        return -3;
+      }
+#if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3
       client.setCACert(spotify_image_server_cert);
+#endif
       bool gotImage = spotify_display->getImage(albumArtUrl, &f);
-
-      // Swapping back to the main spotify cert
+#if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3
       client.setCACert(spotify_server_cert);
+#endif
+      unlockSpotifyClient();
 
       // Make sure to close the file!
       f.close();
@@ -251,8 +302,9 @@ class MatrixDisplay: public SpotifyDisplay {
 
     int drawImagefromFile(const char *imageFileUri) {
       unsigned long lTime = millis();
-      lTime = millis();
-      jpeg.open((const char *) imageFileUri, myOpen, myClose, myRead, mySeek, JPEGDraw);
+      if (!jpeg.open((const char *) imageFileUri, myOpen, myClose, myRead, mySeek, JPEGDraw)) {
+        return 0;
+      }
       int decodeStatus = jpeg.decode(0, 0, 0);
       jpeg.close();
       Serial.print("Time taken to decode and display Image (ms): ");

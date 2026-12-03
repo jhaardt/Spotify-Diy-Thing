@@ -43,67 +43,6 @@ All the parts can be purchased from Makerfabs.com:
 
 I've tried to design this project to be modular and have abstracted the display code behind an interface, so it should be pretty easy to get it up and running with a different type of display.
 
-## NFC Tags (Optional)
-
-One of the coolest parts about this project, in my opinion at least, is the ability to connect an NFC reader to control what songs/albums/playlists are being played.
-
-You can write the spotify URI or URL of the song, album or playlist to an NFC tag and when you swipe it off the reader, the device will tell your spotify account to play what it reads.
-
-If you aren't interested in this feature, you can just not connect it and the device will work without it.
-
-### PN532 NFC reader and Tags
-
-This code has been tested with these red PN532 NFC readers and cheap NFC stickers.
-
-To use the PN532 as an SPI device, you need to configure the toggle switches so switch 1 is down and 2 is up. (You may need to remove the sticker on top of it)
-
-#### Links
-
-- [PN532 NFC reader - Aliexpress\*](https://s.click.aliexpress.com/e/_DCanbAB)
-- [NFC Stickers - Aliexpress\*](https://s.click.aliexpress.com/e/_DkX2F5z)
-
-### Hardware support
-
-#### "Cheap Yellow Display" (CYD)
-
-The CYD does not have enough free pins to use an SPI device by default, and the NFC reader is quite slow over i2c, so we need to get creative.
-
-With the help of an "SD Card Sniffer", we can make use of the Micro SD slot of the CYD to connect the NFC reader to.
-
-##### Connections
-
-| Sniffer Board Label | ESP32 Pin | PN532 NFC |
-| ------------------- | --------- | --------- |
-| DAT2                | -         | -         |
-| CD                  | IO5       | CS        |
-| CMD                 | IO23      | DI / MOSI |
-| GND                 | GND       | GND       |
-| VCC                 | 3.3V      | VCC       |
-| CLK                 | IO18      | SCLK      |
-| DAT0                | IO19      | DO / MISO |
-| DAT1                | -         | -         |
-
-#### Links
-
-- [Micro SD Card Sniffer - Aliexpress\*](https://s.click.aliexpress.com/e/_Ddwcy9h)
-
-#### Matrix Panel (ESP32 Trinity)
-
-Again, it is designed for the ESP32 Trinity, but can work with any ESP32 that breaks out the required pins.
-
-The Trinity has some pins broken out that can be used for this purpose
-
-#### Connections
-
-| ESP32 Pin  | PN532 NFC |
-| ---------- | --------- |
-| IO22 (SCL) | CS        |
-| IO21 (SDA) | DI / MOSI |
-| GND        | GND       |
-| 3.3V       | VCC       |
-| IO33       | SCLK      |
-| IO32       | DO / MISO |
-
 ## Project Setup
 
 These steps only need to be run once.
@@ -167,6 +106,28 @@ PlatformIO is the easiest way to code this project.
 
 In the [platformio.ini](platformio.ini), there are several environments defined for the different boards
 
+Spotify playback polling runs in a background FreeRTOS task, so the main loop can keep handling display input and progress updates while the device waits for Spotify. Display updates stay on the main loop, and Spotify network requests share a mutex to avoid using the TLS client concurrently.
+
+PlatformIO also adds the ESP32 framework's `Network` library include path when building, so framework WiFi sources can resolve `Network.h`. The CYD build defines the SPI host name expected by TFT_eSPI on current ESP32 platforms.
+
+Album-art handling tolerates missing or partial image lists, selects a suitable available size for each display, and retries failed downloads instead of treating error codes as success.
+
+On the Cheap Yellow Display, tap the currently displayed album cover to play or pause Spotify playback.
+
+When playback is paused, a pause icon is displayed over the album cover; it is removed when playback resumes.
+
+### HTTPS Spotify callback
+
+The Spotify redirect URI is `https://192.168.5.177/callback/`. The ESP32 must have that exact local IP (use a DHCP reservation); the firmware stops the authorization flow and logs the actual address if it does not. Before building, generate a local self-signed certificate for that IP with `python scripts/generate_tls_credentials.py 192.168.5.177`. The generated `SpotifyDiyThing/tlsCredentials.h` contains a private key and is ignored by Git; do not share or commit it. If the device IP changes, update the firmware, certificate, and Spotify dashboard together.
+
+The ESP32 serves the setup page over HTTP on port 80 and handles the Spotify callback over HTTPS on port 443. Since this certificate is self-signed, the browser will show a trust warning on the callback. Verify that you are connecting to the device on your local network and accept the warning manually; the firmware cannot provide a publicly trusted certificate for a private IP.
+
+### Wokwi display simulation
+
+The project includes a Wokwi setup for the CYD firmware using an ESP32 DevKit and a separate ILI9341 display. It simulates the firmware's display output, but not the CYD touchscreen. On a fresh simulation, the firmware enters its Wi-Fi/Spotify configuration flow; real Spotify playback also requires your own Spotify credentials and account authorization.
+
+Install the Wokwi for VS Code extension, build the CYD environment with `pio run -e cyd`, then run **Wokwi: Start Simulator** from the Command Palette. Wokwi needs a free license for VS Code simulation; its first-use flow may ask you to sign in or create a Wokwi account.
+
 | Environment | Description                                                                                                                  |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | env:cyd     | For the [Cheap Yellow Display](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display)                                   |
@@ -188,7 +149,6 @@ The following libraries need to be installed for this project to work:
 | [JPEGDEC](https://github.com/bitbank2/JPEGDEC)                                   | For decoding the album art images          | Yes ("JPEGDEC")                 |
 | [WifiManager - By Tzapu](https://github.com/tzapu/WiFiManager)                   | Captive portal for configuring the WiFi    | Yes ("WifiManager")             |
 | [ESP_DoubleResetDetector](https://github.com/khoih-prog/ESP_DoubleResetDetector) | Detecting double pressing the reset button | Yes ("ESP_DoubleResetDetector") |
-| [Seeed_Arduino_NFC](https://github.com/witnessmenow/Seeed_Arduino_NFC)           | For the NFC reader                         | No (it's a modified version)    |
 
 #### Cheap Yellow Display Specific libraries
 

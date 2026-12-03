@@ -64,8 +64,11 @@ void setupWiFiManager(bool forceConfig, char *refreshToken, void (*saveConfig)(c
   {
 
     strncpy(clientId, clientIdParam.getValue(), 40);
+    clientId[40] = '\0';
     strncpy(clientSecret, clientSecretParam.getValue(), 40);
+    clientSecret[40] = '\0';
     strncpy(refreshToken, clientRefreshToken.getValue(), 399);
+    refreshToken[399] = '\0';
 
     saveConfig(refreshToken, clientId, clientSecret);
     drd->stop();

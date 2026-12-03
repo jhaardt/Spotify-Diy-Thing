@@ -25,11 +25,6 @@
 #define YELLOW_DISPLAY // Default to Yellow Display for display type
 #endif
 
-#define NFC_ENABLED 1
-
-// This causes issues in certain circumstances e.g. Play an album and let it auto play to related songs
-bool writeContextToNfc = true;
-
 // ----------------------------
 // Library Defines - Need to be defined before library import
 // ----------------------------
@@ -63,9 +58,10 @@ bool writeContextToNfc = true;
 
 #include <SpotifyArduino.h>
 
-// including a "spotify_server_cert" variable
-// header is included as part of the SpotifyArduino libary
+// Older Arduino ESP32 cores (< 3.x) lack useBuiltinCACertBundle()
+#if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3
 #include <SpotifyArduinoCert.h>
+#endif
 
 #include <ArduinoJson.h>
 
@@ -110,10 +106,6 @@ SpotifyDisplay *spotifyDisplay = &matrixDisplay;
 #endif
 // ----------------------------
 
-#ifdef NFC_ENABLED
-#include "nfc.h"
-#endif
-
 void drawWifiManagerMessage(WiFiManager *myWiFiManager)
 {
   spotifyDisplay->drawWifiManagerMessage(myWiFiManager);
@@ -133,17 +125,6 @@ void setup()
   }
 
   spotifyDisplay->displaySetup(&spotify);
-
-#ifdef NFC_ENABLED
-  if (nfcSetup(&spotify, spotifyDisplay))
-  {
-    Serial.println("NFC Good");
-  }
-  else
-  {
-    Serial.println("NFC Bad");
-  }
-#endif
 
   // Initialise SPIFFS, if this fails try .begin(true)
   // NOTE: I believe this formats it though it will erase everything on
@@ -196,8 +177,6 @@ void setup()
     Serial.println("Launching refresh token flow");
     if (launchRefreshTokenFlow(&spotify, clientId))
     {
-      Serial.print("Refresh Token: ");
-      Serial.println(refreshToken);
       saveConfigFile(refreshToken, clientId, clientSecret);
     }
   }
@@ -205,6 +184,15 @@ void setup()
   spotifyRefreshToken(refreshToken);
 
   spotifyDisplay->showDefaultScreen();
+
+  if (!startSpotifyPollingTask())
+  {
+    Serial.println("Unable to start Spotify polling task");
+    while (true)
+    {
+      delay(1000);
+    }
+  }
 }
 
 void loop()
@@ -213,21 +201,8 @@ void loop()
 
   spotifyDisplay->checkForInput();
 
-  bool forceUpdate = false;
-
-#ifdef NFC_ENABLED
-  if (writeContextToNfc)
-  {
-    forceUpdate = nfcLoop(lastTrackUri, lastTrackContextUri);
-  }
-  else
-  {
-    forceUpdate = nfcLoop(lastTrackUri);
-  }
-
-#endif
-
-  updateCurrentlyPlaying(forceUpdate);
+  updateCurrentlyPlaying(false);
 
   updateProgressBar();
+  delay(15);
 }

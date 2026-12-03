@@ -13,6 +13,15 @@
 
 bool previousTrackStatus = false;
 bool nextTrackStatus = false;
+bool albumCoverStatus = false;
+bool textAreaTouched = false;
+
+// Screen is split into vertical zones (320x240, rotation 1):
+//   y < CONTROLS_AREA_MAX_Y            : album art + prev/next controls
+//   CONTROLS_AREA_MAX_Y..TEXT_AREA_MIN_Y : progress bar (taps ignored)
+//   y >= TEXT_AREA_MIN_Y               : track info text (tap scrolls long lines)
+#define CONTROLS_AREA_MAX_Y 155
+#define TEXT_AREA_MIN_Y 175
 
 //SPIClass mySpi = SPIClass(HSPI);
 //
@@ -29,27 +38,39 @@ void touchSetup(SpotifyArduino *spotifyObj) {
   spotify_touch = spotifyObj;
 }
 
-bool handleTouched() {
+bool handleTouched(int coverLeft, int coverTop, int coverWidth, int coverHeight, bool coverVisible) {
   previousTrackStatus = false;
   nextTrackStatus = false;
+  albumCoverStatus = false;
+  textAreaTouched = false;
   //if (ts.tirqTouched() && ts.touched()) {
   if (ts.touched()) {
     CYD28_TS_Point p = ts.getPointScaled();
-    Serial.print("Pressure = ");
-    Serial.print(p.z);
-    Serial.print(", x = ");
-    Serial.print(p.x);
-    Serial.print(", y = ");
-    Serial.print(p.y);
-    delay(30);
-    Serial.println();
-    if (p.x < 120) {
+
+    if (p.y >= TEXT_AREA_MIN_Y) {
+      textAreaTouched = true;
+      return true;
+    }
+
+    if (p.y >= CONTROLS_AREA_MAX_Y) {
+      return false;
+    }
+
+    if (coverVisible &&
+        p.x >= coverLeft && p.x < coverLeft + coverWidth &&
+        p.y >= coverTop && p.y < coverTop + coverHeight) {
+      albumCoverStatus = true;
+      return true;
+    } else if (p.x < 120) {
       previousTrackStatus = true;
       //spotify_touch->previousTrack();
       return true;
     } else if (p.x > 200) {
       nextTrackStatus = true;
       //spotify_touch->nextTrack();
+      return true;
+    } else {
+      albumCoverStatus = true;
       return true;
     }
   }
