@@ -204,5 +204,8 @@ void loop()
   updateCurrentlyPlaying(false);
 
   updateProgressBar();
-  delay(15);
+
+  updateScreensaver();
+  // The screensaver paces its own frames; a long sleep here would cap its frame rate
+  delay(spotifyDisplay->isScreensaverActive() ? 1 : 15);
 }

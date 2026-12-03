@@ -1,6 +1,8 @@
 # CLAUDE.md
 
-ESP32 firmware that shows the currently playing Spotify track (album art, title, artist, progress) and offers touch playback controls. Fork of `witnessmenow/Spotify-Diy-Thing`. Targets two displays: the "Cheap Yellow Display" (ESP32-2432S028R, 320x240 ILI9341 + XPT2046 touch) and a 64x64 HUB75 LED matrix (ESP32 Trinity).
+ESP32 firmware that shows the currently playing Spotify track (album art, title, artist, progress) and offers touch playback controls. Fork of `witnessmenow/Spotify-Diy-Thing`. The only supported target is the `cyd` env: the "Cheap Yellow Display" (ESP32-2432S028R, 320x240 ILI9341 + XPT2046 touch, one USB port).
+
+**Only `cyd` matters.** The `cyd2usb` and `trinity` (HUB75 matrix) envs were removed from `platformio.ini`, the webflash workflow and the flasher page on purpose. Don't re-add them, and don't spend effort keeping `matrixDisplay.h` or other `MATRIX_DISPLAY` code compiling; it is left over from upstream and is no longer built.
 
 The user-facing README covers hardware, Spotify dashboard setup and the fork's feature list. This file is for working on the code.
 
@@ -13,6 +15,7 @@ SpotifyDiyThing/              PlatformIO src_dir and Arduino sketch folder
   spotifyLogic.h              Spotify client, FreeRTOS background task, queues, progress bar, album-art pipeline
   cheapYellowLCD.h            CheapYellowDisplay: TFT_eSPI drawing, JPEG decode, touch zones, text scrolling
   matrixDisplay.h             MatrixDisplay: HUB75 DMA panel drawing and JPEG decode
+  screensaver.h               CYD pause screensaver (drifting triangles + web), drawn in sprite bands
   touchScreen.h               Touch zone hit-testing for the CYD (prev / play-pause / next / text)
   CYD28_TouchscreenR.{h,cpp}  Bit-banged XPT2046 driver for the CYD (third-party, MIT)
   refreshToken.h              OAuth "refresh token mode": HTTP setup page on :80, HTTPS callback on :443 via esp_tls
@@ -30,7 +33,7 @@ scripts/                      PlatformIO extra_scripts + standalone generators
   generate_ui_assets.py       Standalone: renders fonts/Jost into SpotifyDiyThing/uiAssets.h (needs pillow, fonttools)
 fonts/Jost/                   Source font (SIL OFL) for uiAssets.h
 DisplayConfig/User_Setup.h    TFT_eSPI config for Arduino IDE builds only (PlatformIO uses build_flags)
-platformio.ini                Environments: cyd (default), cyd2usb, trinity
+platformio.ini                Single environment: cyd
 partitions_cyd.csv            2.5 MB app + 1.4 MB SPIFFS partition table, used by every env
 diagram.json, wokwi.toml      Wokwi simulation (ESP32 DevKit + ILI9341, no touch)
 GitHubPages/                  ESP Web Tools flasher page (deploys upstream-style firmware, not this fork)
@@ -44,8 +47,8 @@ GitHubPages/                  ESP Web Tools flasher page (deploys upstream-style
 
 Everything is header-only and included from `SpotifyDiyThing.ino`; there are no separate translation units except the touch driver. The display is picked by a preprocessor define set in `platformio.ini`:
 
-- `YELLOW_DISPLAY` → includes `cheapYellowLCD.h` (`cyd`, `cyd2usb` envs; they differ only in `TFT_INVERSION_ON/OFF`)
-- `MATRIX_DISPLAY` → includes `matrixDisplay.h` (`trinity` env)
+- `YELLOW_DISPLAY` → includes `cheapYellowLCD.h` (`cyd` env, `TFT_INVERSION_OFF`)
+- `MATRIX_DISPLAY` → includes `matrixDisplay.h` (no env builds this any more; unmaintained)
 - Neither defined → defaults to `YELLOW_DISPLAY` (Arduino IDE case)
 
 Both implementations derive from `SpotifyDisplay` in `spotifyDisplay.h` and are used only through the global `SpotifyDisplay *spotifyDisplay`. To add a display, implement every pure virtual there and add a new `#elif` in the `.ino`.
@@ -105,9 +108,7 @@ Requires [PlatformIO](https://platformio.org/) (CLI or VS Code extension; `pio` 
 python scripts/generate_tls_credentials.py 192.168.5.177
 
 # Build
-pio run                 # default env: cyd
-pio run -e cyd2usb      # CYD variant with two USB ports
-pio run -e trinity      # HUB75 matrix
+pio run                 # the only env: cyd
 
 # Flash and watch serial (115200, exception decoder enabled)
 pio run -e cyd -t upload
@@ -132,8 +133,8 @@ python scripts/generate_ui_assets.py
 
 There is no unit test suite and no `test/` directory. Verification today is:
 
-1. **Compile all three envs.** `pio run -e cyd && pio run -e cyd2usb && pio run -e trinity`. This is the minimum bar for any change, since code behind `#if defined YELLOW_DISPLAY` / `MATRIX_DISPLAY` only compiles in its own env.
-2. **CI.** `test-build.yml` compiles the sketch with `arduino-cli` on pushes to non-main branches (it is `continue-on-error`, so a red step won't fail the job: check the log). `build-deploy-webflash.yml` does the PlatformIO builds on `main`. Note that CI does not run `generate_tls_credentials.py`, so CI builds of this fork can fail on the missing `tlsCredentials.h`.
+1. **Compile `cyd`.** `pio run`. This is the minimum bar for any change.
+2. **CI.** `test-build.yml` compiles the sketch with `arduino-cli` on pushes to non-main branches (it is `continue-on-error`, so a red step won't fail the job: check the log). `build-deploy-webflash.yml` does the PlatformIO `cyd` build on `main`. Note that CI does not run `generate_tls_credentials.py`, so CI builds of this fork can fail on the missing `tlsCredentials.h`.
 3. **Wokwi** for layout and boot-flow changes on the CYD.
 4. **On hardware** for anything touching touch, networking, OAuth, or timing. Watch the serial monitor for `Spotify polling error`, `Album art failed`, and stack/heap crashes from the background task.
 

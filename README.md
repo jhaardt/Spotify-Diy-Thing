@@ -16,20 +16,29 @@ This project is a Work in Progress!
 
 ### New features
 
+- **Flat, minimal interface.** The CYD screen uses a black background with warm white text and controls. Previous and next are bare Spotify-style skip symbols that turn Spotify green while pressed. The progress bar is a white pill-shaped fill on a dark grey track. The WiFi setup and Spotify login screens use the same style, with red and yellow accents.
+- **Jost font.** Title, artist, album, time and setup text use [Jost](https://github.com/indestructible-type/Jost), a geometric typeface in the Bauhaus/Futura tradition, drawn with smooth (anti-aliased) edges. Long lines end in "…". Jost is released under the [SIL Open Font License 1.1](fonts/Jost/OFL.txt), so it is free to use and embed; the license file must stay with it.
 - **Touch controls on the Cheap Yellow Display.** The screen is split into zones:
   - Tap the **album cover** to play or pause.
   - Tap the **left side** (x < 120) for the previous track, or the **right side** (x > 200) for the next track.
   - Tap the **track info text** (title, artist, album) to scroll lines that are too long to fit. Long lines are shortened by default.
   - Taps on the progress bar are ignored.
-- **Pause indicator.** When playback is paused, a pause icon is drawn over the album cover on both the CYD and the matrix panel. It is removed when playback resumes.
-- **Smoother progress bar.** The progress bar is redrawn every 200 ms, and only the part that changed is updated.
+  - While the screensaver is showing, any tap only wakes the screen; it doesn't press anything.
+- **Pause indicator.** When playback is paused, a round white play button is drawn over the middle of the album cover, blended smoothly into the cover. It is removed when playback resumes. Tapping the cover briefly shows a green button with the action you just triggered.
+- **Instant feedback.** Play/pause, next and previous update the screen immediately: the pause icon appears or disappears and the progress bar stops or resumes without waiting for Spotify. If the request fails, the screen goes back to the real state. Removing the pause icon restores the saved pixels under it rather than redrawing the whole cover.
+- **Smoother progress bar with time.** The progress bar is redrawn every 200 ms in an off-screen buffer, so it doesn't flicker. Elapsed and total time (for example `1:23 / 3:45`) are shown in the middle of the bar. The time is drawn in Jost with smooth edges: black over the white part of the bar, white over the grey part.
+- **Screensaver.** After 10 minutes of pause (or nothing playing) without a touch, the screen switches to an animated screensaver: white and grey irregular triangles drift, spin and slowly grow, joined by a faint web of lines between nearby corners. Tap the screen to return to the player. While it runs, Spotify is checked every 8 seconds instead of 5. The delay is `screensaverDelay` in [spotifyLogic.h](SpotifyDiyThing/spotifyLogic.h); the look (number of shapes, line length, sizes) is set at the top of [screensaver.h](SpotifyDiyThing/screensaver.h).
+  - Known issue: starting playback from another device (for example the Spotify app on a PC) doesn't wake the screensaver yet. Tap the screen instead.
 - **HTTPS Spotify callback.** Spotify no longer accepts plain-HTTP redirect URIs for non-loopback addresses, so the device now handles the OAuth callback over HTTPS on port 443 with a locally generated self-signed certificate. See [HTTPS Spotify callback](#https-spotify-callback).
 - **Wokwi simulation.** A Wokwi setup lets you run the CYD firmware's display output in VS Code without hardware. See [Wokwi display simulation](#wokwi-display-simulation).
 
 ### Reliability improvements
 
-- **Background Spotify polling.** Spotify is polled every 5 seconds from a separate FreeRTOS task, and after an error it waits 10 seconds before retrying. The main loop stays responsive to touch input and progress updates while network requests are in flight. All Spotify requests share a mutex, so the TLS client is never used by two tasks at once.
-- **More robust album art.** Missing or partial image lists no longer cause crashes. A suitable available image size is chosen for each display, over-long URLs are rejected safely, and failed downloads are retried instead of being treated as successful.
+- **All network traffic in the background.** Polling (every 5 seconds, or 10 seconds after an error), play/pause, next/previous and album-art downloads all run on a separate FreeRTOS task. The main loop only draws and handles touch input, so it never freezes while waiting for Spotify.
+- **No flicker from out-of-date responses.** Responses from polls that started before your latest tap are ignored. For a moment after play/pause, a conflicting state from Spotify is double-checked rather than shown, so the pause icon doesn't flicker.
+- **Faster track changes.** The device polls shortly after next/previous, and as soon as a song ends, rather than waiting for the next regular poll.
+- **More robust album art.** The old cover stays on screen until the new one has fully downloaded, then the two are swapped. Missing or partial image lists no longer cause crashes. A suitable available image size is chosen for each display, over-long URLs are rejected safely, and failed downloads are retried with increasing delays (2 s up to 30 s).
+- **WiFi recovery.** If WiFi stays disconnected for 30 seconds, the device forces a reconnect.
 - **Safer config handling.** Client ID, client secret and refresh token strings are always null-terminated after being read from the config portal.
 
 ### Security
@@ -43,16 +52,21 @@ This project is a Work in Progress!
 - Compatible with Arduino ESP32 core 3.x. Code that only works on older cores is wrapped in version checks.
 - New PlatformIO helper scripts in [scripts/](scripts/):
   - `add_network_include.py` adds the ESP32 framework's `Network` library to the include path so that `Network.h` resolves.
-  - `suppress_spotify_sensitive_logs.py` turns off the SpotifyArduino debug logging (see above).
+  - `suppress_spotify_sensitive_logs.py` patches the SpotifyArduino library:
+    - Turns off its debug logging (see above).
+    - Raises its network timeout from 2 s to 5 s. Longer "currently playing" responses were regularly cut off at 2 s.
+    - Accepts any 2xx status for play/pause/next/previous. Spotify answers these with 200, which the library treated as a failure because it only accepted 204.
   - `merge_wokwi_firmware.py` creates a merged `firmware.merged.bin` after each build for Wokwi.
   - `generate_tls_credentials.py` generates the self-signed HTTPS certificate and key.
-- A custom partition table ([partitions_cyd.csv](partitions_cyd.csv)) with a 2.5 MB app partition, used by all environments.
-- The CYD build defines `HSPI_HOST=SPI2_HOST`, as TFT_eSPI expects on current ESP32 platforms.
+  - `generate_ui_assets.py` turns the Jost font in [fonts/Jost/](fonts/Jost/) into smooth TFT_eSPI fonts and draws the button icons, and writes them to `SpotifyDiyThing/uiAssets.h`. The generated file is checked in, so you only need to run it (with `pip install pillow fonttools`) after changing fonts, sizes or icons.
+- A custom partition table ([partitions_cyd.csv](partitions_cyd.csv)) with a 2.5 MB app partition, used by the `cyd` environment.
+- The CYD build defines `HSPI_HOST=SPI2_HOST`, as TFT_eSPI expects on current ESP32 platforms, and `SMOOTH_FONT` for the Jost fonts.
 - Uses the `wnatth3/WiFiManager` fork of WiFiManager.
 
 ### Removed
 
 - **NFC support.** The PN532 NFC reader integration (`nfc.h`), its library dependency and the related display messages have been removed.
+- **Other build targets.** Only the single-USB Cheap Yellow Display (`cyd`) is built. The `cyd2usb` and `trinity` (LED matrix) environments, their CI steps and their web-flasher buttons have been removed. The matrix code is still in the repository but is no longer built or maintained.
 
 ## Hardware Required
 
@@ -145,13 +159,11 @@ If you want to program this project manually, there are two options
 
 PlatformIO is the easiest way to code this project.
 
-In the [platformio.ini](platformio.ini), there are several environments defined for the different boards
+This fork only builds for the single-USB Cheap Yellow Display. The [platformio.ini](platformio.ini) has one environment:
 
 | Environment | Description                                                                                                                  |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | env:cyd     | For the [Cheap Yellow Display](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display)                                   |
-| env:cyd2usb | For the Cheap Yellow Display with two USB ports                                                                              |
-| env:trinity | For the [ESP32 Trinity](https://github.com/witnessmenow/ESP32-Trinity) (or generic ESP32 wired to the matrix panel the same) |
 
 When you select the environment, it will automatically install the right libraries and set the configurations in the code.
 

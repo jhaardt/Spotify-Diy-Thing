@@ -44,8 +44,6 @@ uint16_t myBLUE = dma_display->color565(0, 0, 255);
 
 JPEGDEC jpeg;
 
-const char* ALBUM_ART = "/album.jpg";
-
 // This next function will be called during decoding of the jpeg file to
 // render each block to the Matrix.  If you use a different display
 // you will need to adapt this function to suit.
@@ -54,6 +52,7 @@ int JPEGDraw(JPEGDRAW *pDraw)
   // Stop further decoding as image is running off bottom of screen
   if (  pDraw->y >= dma_display->height() ) return 1;
 
+  pauseOverlayBackup.capture(pDraw->x, pDraw->y, pDraw->iWidth, pDraw->iHeight, pDraw->pPixels);
   dma_display->drawRGBBitmap(pDraw->x, pDraw->y, pDraw->pPixels, pDraw->iWidth, pDraw->iHeight);
   return 1;
 }
@@ -139,6 +138,8 @@ class MatrixDisplay: public SpotifyDisplay {
     void clearImage() {
       dma_display->fillScreen(myBLACK);
       playbackPausedOverlayVisible = false;
+      albumDisplayed = false;
+      pauseOverlayBackup.invalidate();
     }
 
     boolean processImageInfo(CurrentlyPlaying currentlyPlaying) {
@@ -166,9 +167,7 @@ class MatrixDisplay: public SpotifyDisplay {
         return 0;
       }
 
-      int imageStatus = displayImageUsingFile(_albumArtUrl);
-      Serial.print("imageStatus: ");
-      Serial.println(imageStatus);
+      int imageStatus = drawImagefromFile(ALBUM_ART);
       if (imageStatus == 1) {
         albumDisplayed = true;
         playbackPausedOverlayVisible = false;
@@ -183,32 +182,28 @@ class MatrixDisplay: public SpotifyDisplay {
         return;
       }
 
+      int iconX, iconY, iconSize;
+      pauseIconRect(iconX, iconY, iconSize);
+
       if (!paused) {
-        if (drawImagefromFile(ALBUM_ART) == 1) {
+        // Put back the album-art pixels saved while decoding: instant
+        if (pauseOverlayBackup.valid() && pauseOverlayBackup.x == iconX && pauseOverlayBackup.y == iconY &&
+            pauseOverlayBackup.w == iconSize && pauseOverlayBackup.h == iconSize) {
+          dma_display->drawRGBBitmap(iconX, iconY, pauseOverlayBackup.pixels, iconSize, iconSize);
+          playbackPausedOverlayVisible = false;
+        } else if (drawImagefromFile(ALBUM_ART) == 1) {
           playbackPausedOverlayVisible = false;
         }
         return;
       }
 
-      int iconSize = imageWidth < imageHeight ? imageWidth : imageHeight;
-      iconSize /= 2;
-      if (iconSize > 32) {
-        iconSize = 32;
-      }
-      if (iconSize < 12) {
-        iconSize = 12;
-      }
-
-      int centerX = imageWidth / 2;
-      int centerY = imageHeight / 2;
       uint16_t black = dma_display->color565(0, 0, 0);
       uint16_t white = dma_display->color565(255, 255, 255);
-      dma_display->fillRoundRect(centerX - iconSize / 2, centerY - iconSize / 2, iconSize, iconSize, 5, black);
+      dma_display->fillRoundRect(iconX, iconY, iconSize, iconSize, 5, black);
 
-      int barWidth = iconSize / 6;
-      if (barWidth < 2) {
-        barWidth = 2;
-      }
+      int centerX = iconX + iconSize / 2;
+      int centerY = iconY + iconSize / 2;
+      int barWidth = max(2, iconSize / 6);
       int barHeight = iconSize / 2;
       int barY = centerY - barHeight / 2;
       dma_display->fillRect(centerX - barWidth - 2, barY, barWidth, barHeight, white);
@@ -250,54 +245,10 @@ class MatrixDisplay: public SpotifyDisplay {
 
   private:
 
-    int displayImageUsingFile(char *albumArtUrl)
-    {
-
-      // In this example I reuse the same filename
-      // over and over, maybe saving the art using
-      // the album URI as the name would be better
-      // as you could save having to download them each
-      // time, but this seems to work fine.
-      if (SPIFFS.exists(ALBUM_ART) == true)
-      {
-        Serial.println("Removing existing image");
-        SPIFFS.remove(ALBUM_ART);
-      }
-
-      fs::File f = SPIFFS.open(ALBUM_ART, "w+");
-      if (!f)
-      {
-        Serial.println("file open failed");
-        return -1;
-      }
-
-      // Lock Spotify client while downloading album art
-      if (!lockSpotifyClient())
-      {
-        f.close();
-        Serial.println("Failed to lock Spotify client for album art");
-        return -3;
-      }
-#if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3
-      client.setCACert(spotify_image_server_cert);
-#endif
-      bool gotImage = spotify_display->getImage(albumArtUrl, &f);
-#if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3
-      client.setCACert(spotify_server_cert);
-#endif
-      unlockSpotifyClient();
-
-      // Make sure to close the file!
-      f.close();
-
-      if (gotImage)
-      {
-        return drawImagefromFile(ALBUM_ART);
-      }
-      else
-      {
-        return -2;
-      }
+    void pauseIconRect(int &x, int &y, int &size) {
+      size = constrain(min(imageWidth, imageHeight) / 2, 12, 32);
+      x = imageWidth / 2 - size / 2;
+      y = imageHeight / 2 - size / 2;
     }
 
     int drawImagefromFile(const char *imageFileUri) {
@@ -305,6 +256,9 @@ class MatrixDisplay: public SpotifyDisplay {
       if (!jpeg.open((const char *) imageFileUri, myOpen, myClose, myRead, mySeek, JPEGDraw)) {
         return 0;
       }
+      int iconX, iconY, iconSize;
+      pauseIconRect(iconX, iconY, iconSize);
+      pauseOverlayBackup.begin(iconX, iconY, iconSize, iconSize);
       int decodeStatus = jpeg.decode(0, 0, 0);
       jpeg.close();
       Serial.print("Time taken to decode and display Image (ms): ");

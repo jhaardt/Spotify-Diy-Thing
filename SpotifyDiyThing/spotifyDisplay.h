@@ -3,6 +3,73 @@
 
 #include <string.h>
 
+// Album art currently shown on screen, and the temporary file the background
+// task downloads into before it is swapped in.
+const char *ALBUM_ART = "/album.jpg";
+const char *ALBUM_ART_DOWNLOAD = "/album_dl.jpg";
+
+// Keeps a copy of the album-art pixels that the pause icon covers, captured
+// while the JPEG is decoded, so the icon can be removed instantly without
+// decoding the whole image again.
+#define PAUSE_ICON_MAX_SIZE 48
+
+struct PauseOverlayBackup
+{
+  int x = 0;
+  int y = 0;
+  int w = 0;
+  int h = 0;
+  int captured = 0;
+  uint16_t pixels[PAUSE_ICON_MAX_SIZE * PAUSE_ICON_MAX_SIZE];
+
+  void begin(int rectX, int rectY, int rectW, int rectH)
+  {
+    x = rectX;
+    y = rectY;
+    w = constrain(rectW, 0, PAUSE_ICON_MAX_SIZE);
+    h = constrain(rectH, 0, PAUSE_ICON_MAX_SIZE);
+    captured = 0;
+  }
+
+  void invalidate()
+  {
+    captured = 0;
+  }
+
+  bool valid() const
+  {
+    return w > 0 && h > 0 && captured >= w * h;
+  }
+
+  // Called from the JPEG draw callback with each decoded block.
+  void capture(int blockX, int blockY, int blockW, int blockH, const uint16_t *blockPixels)
+  {
+    if (w <= 0 || h <= 0)
+    {
+      return;
+    }
+
+    int left = max(x, blockX);
+    int right = min(x + w, blockX + blockW);
+    int top = max(y, blockY);
+    int bottom = min(y + h, blockY + blockH);
+    if (left >= right || top >= bottom)
+    {
+      return;
+    }
+
+    for (int row = top; row < bottom; row++)
+    {
+      memcpy(&pixels[(row - y) * w + (left - x)],
+             &blockPixels[(row - blockY) * blockW + (left - blockX)],
+             (right - left) * sizeof(uint16_t));
+    }
+    captured += (right - left) * (bottom - top);
+  }
+};
+
+PauseOverlayBackup pauseOverlayBackup;
+
 class SpotifyDisplay {
   public:
     virtual void displaySetup(SpotifyArduino *spotifyObj) = 0;
@@ -19,11 +86,19 @@ class SpotifyDisplay {
     //Image Related
     virtual void clearImage()= 0;
     virtual boolean processImageInfo (CurrentlyPlaying currentlyPlaying)=0;
+    // Draws the already-downloaded ALBUM_ART file. Returns 1 on success.
     virtual int displayImage() = 0;
     virtual void setPlaybackPaused(bool paused) = 0;
 
     virtual void drawWifiManagerMessage(WiFiManager *myWiFiManager) = 0;
     virtual void drawRefreshTokenMessage() = 0;
+
+    // Screensaver shown after a long pause (see updateScreensaver in
+    // spotifyLogic.h). While it is active, drawing calls only update state;
+    // stopScreensaver redraws the whole player screen. Optional.
+    virtual void startScreensaver() {}
+    virtual void stopScreensaver() {}
+    virtual bool isScreensaverActive() { return false; }
 
     bool setAlbumArtUrl(const char* albumArtUrl){
       if (albumArtUrl == NULL)
