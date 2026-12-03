@@ -6,9 +6,53 @@ Something similar to the [Spotify Car Thing](https://carthing.spotify.com/), bui
 
 This project is a Work in Progress!
 
+> This is a fork of [witnessmenow/Spotify-Diy-Thing](https://github.com/witnessmenow/Spotify-Diy-Thing). See [Changes in this fork](#changes-in-this-fork) for what differs from the original.
+
 ## Help Support what I do!
 
 [If you enjoy my work, please consider becoming a Github sponsor!](https://github.com/sponsors/witnessmenow/)
+
+## Changes in this fork
+
+### New features
+
+- **Touch controls on the Cheap Yellow Display.** The screen is split into zones:
+  - Tap the **album cover** to play or pause.
+  - Tap the **left side** (x < 120) for the previous track, or the **right side** (x > 200) for the next track.
+  - Tap the **track info text** (title, artist, album) to scroll lines that are too long to fit. Long lines are shortened by default.
+  - Taps on the progress bar are ignored.
+- **Pause indicator.** When playback is paused, a pause icon is drawn over the album cover on both the CYD and the matrix panel. It is removed when playback resumes.
+- **Smoother progress bar.** The progress bar is redrawn every 200 ms, and only the part that changed is updated.
+- **HTTPS Spotify callback.** Spotify no longer accepts plain-HTTP redirect URIs for non-loopback addresses, so the device now handles the OAuth callback over HTTPS on port 443 with a locally generated self-signed certificate. See [HTTPS Spotify callback](#https-spotify-callback).
+- **Wokwi simulation.** A Wokwi setup lets you run the CYD firmware's display output in VS Code without hardware. See [Wokwi display simulation](#wokwi-display-simulation).
+
+### Reliability improvements
+
+- **Background Spotify polling.** Spotify is polled every 5 seconds from a separate FreeRTOS task, and after an error it waits 10 seconds before retrying. The main loop stays responsive to touch input and progress updates while network requests are in flight. All Spotify requests share a mutex, so the TLS client is never used by two tasks at once.
+- **More robust album art.** Missing or partial image lists no longer cause crashes. A suitable available image size is chosen for each display, over-long URLs are rejected safely, and failed downloads are retried instead of being treated as successful.
+- **Safer config handling.** Client ID, client secret and refresh token strings are always null-terminated after being read from the config portal.
+
+### Security
+
+- Secrets are no longer printed to the serial monitor. The refresh token and the full JSON config are no longer logged.
+- A PlatformIO build script turns off `SPOTIFY_DEBUG` and `SPOTIFY_SERIAL_OUTPUT` in the SpotifyArduino library so that it doesn't log tokens.
+- The generated TLS private key (`SpotifyDiyThing/tlsCredentials.h`) is in `.gitignore`.
+
+### Build changes
+
+- Compatible with Arduino ESP32 core 3.x. Code that only works on older cores is wrapped in version checks.
+- New PlatformIO helper scripts in [scripts/](scripts/):
+  - `add_network_include.py` adds the ESP32 framework's `Network` library to the include path so that `Network.h` resolves.
+  - `suppress_spotify_sensitive_logs.py` turns off the SpotifyArduino debug logging (see above).
+  - `merge_wokwi_firmware.py` creates a merged `firmware.merged.bin` after each build for Wokwi.
+  - `generate_tls_credentials.py` generates the self-signed HTTPS certificate and key.
+- A custom partition table ([partitions_cyd.csv](partitions_cyd.csv)) with a 2.5 MB app partition, used by all environments.
+- The CYD build defines `HSPI_HOST=SPI2_HOST`, as TFT_eSPI expects on current ESP32 platforms.
+- Uses the `wnatth3/WiFiManager` fork of WiFiManager.
+
+### Removed
+
+- **NFC support.** The PN532 NFC reader integration (`nfc.h`), its library dependency and the related display messages have been removed.
 
 ## Hardware Required
 
@@ -52,18 +96,15 @@ These steps only need to be run once.
 In order to use this project, you will need to create an application on the Spotify Developer Dashboard
 
 - Sign into the [Spotify Developer page](https://developer.spotify.com/dashboard/login)
-- Create a new application. (name it whatever you want). There is a section fo "callback URI" you can just make this "locahost" for now.
+- Create a new application. (name it whatever you want).
+- Add `https://192.168.5.177/callback/` as a Redirect URI (see [HTTPS Spotify callback](#https-spotify-callback) if you need a different IP).
 - You will need the "client ID" and "client secret" from this page later in the steps
-
-You will need to add a callback URI for authentication process by clicking "Edit Settings", what URI to use will be displayed on screen in a later step.
 
 ### Step 2 - Flash the Project
 
-Flash the project directly from your browser [here](https://witnessmenow.github.io/Spotify-Diy-Thing) (Chrome & Edge only)
+This fork must be built and flashed from source, because the firmware has to include your own TLS certificate. Follow the [Code](#code) section below.
 
-or
-
-Jump to the "code" section below
+Note: The [web flasher](https://witnessmenow.github.io/Spotify-Diy-Thing) installs the original upstream firmware, not this fork.
 
 ### Step 3 - Adding your Wifi and Spotify Details
 
@@ -88,11 +129,11 @@ Note: If you ever need to get back into this config section, click reset button 
 
 The final step is to connect this device to your Spotify account. When the Wifi is configured correctly, it will enter "Refresh Token Mode".
 
-- Your device will now be connected to the Wifi details you gave it.
+- Your device will now be connected to the Wifi details you gave it. It must get the IP `192.168.5.177` (set up a DHCP reservation in your router).
 - Go to the address displayed on screen using your phone or PC that is connected to the same network as your device.
-- On the webpage that loads there will be an address displayed in bold, add this to the callback URI section as mentioned in the Spotify API section
 - Click the `Spotify Auth` URL
 - You will need to give permission to the app you created to have access to your spotify account
+- Spotify then redirects to `https://192.168.5.177/callback/`. Your browser will warn that the certificate is not trusted, because it is self-signed. Check that you are on your local network and accept the warning.
 
 Your project should now be setup and will start displaying your currently playing music!
 
@@ -106,28 +147,6 @@ PlatformIO is the easiest way to code this project.
 
 In the [platformio.ini](platformio.ini), there are several environments defined for the different boards
 
-Spotify playback polling runs in a background FreeRTOS task, so the main loop can keep handling display input and progress updates while the device waits for Spotify. Display updates stay on the main loop, and Spotify network requests share a mutex to avoid using the TLS client concurrently.
-
-PlatformIO also adds the ESP32 framework's `Network` library include path when building, so framework WiFi sources can resolve `Network.h`. The CYD build defines the SPI host name expected by TFT_eSPI on current ESP32 platforms.
-
-Album-art handling tolerates missing or partial image lists, selects a suitable available size for each display, and retries failed downloads instead of treating error codes as success.
-
-On the Cheap Yellow Display, tap the currently displayed album cover to play or pause Spotify playback.
-
-When playback is paused, a pause icon is displayed over the album cover; it is removed when playback resumes.
-
-### HTTPS Spotify callback
-
-The Spotify redirect URI is `https://192.168.5.177/callback/`. The ESP32 must have that exact local IP (use a DHCP reservation); the firmware stops the authorization flow and logs the actual address if it does not. Before building, generate a local self-signed certificate for that IP with `python scripts/generate_tls_credentials.py 192.168.5.177`. The generated `SpotifyDiyThing/tlsCredentials.h` contains a private key and is ignored by Git; do not share or commit it. If the device IP changes, update the firmware, certificate, and Spotify dashboard together.
-
-The ESP32 serves the setup page over HTTP on port 80 and handles the Spotify callback over HTTPS on port 443. Since this certificate is self-signed, the browser will show a trust warning on the callback. Verify that you are connecting to the device on your local network and accept the warning manually; the firmware cannot provide a publicly trusted certificate for a private IP.
-
-### Wokwi display simulation
-
-The project includes a Wokwi setup for the CYD firmware using an ESP32 DevKit and a separate ILI9341 display. It simulates the firmware's display output, but not the CYD touchscreen. On a fresh simulation, the firmware enters its Wi-Fi/Spotify configuration flow; real Spotify playback also requires your own Spotify credentials and account authorization.
-
-Install the Wokwi for VS Code extension, build the CYD environment with `pio run -e cyd`, then run **Wokwi: Start Simulator** from the Command Palette. Wokwi needs a free license for VS Code simulation; its first-use flow may ask you to sign in or create a Wokwi account.
-
 | Environment | Description                                                                                                                  |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | env:cyd     | For the [Cheap Yellow Display](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display)                                   |
@@ -136,9 +155,35 @@ Install the Wokwi for VS Code extension, build the CYD environment with `pio run
 
 When you select the environment, it will automatically install the right libraries and set the configurations in the code.
 
+Before the first build, generate the TLS credentials (see below).
+
+### HTTPS Spotify callback
+
+The Spotify redirect URI is `https://192.168.5.177/callback/`. The ESP32 must have that exact local IP (use a DHCP reservation); the firmware stops the authorization flow and logs the actual address if it does not.
+
+Before building, generate a local self-signed certificate for that IP. This needs OpenSSL (on Windows, the one bundled with Git for Windows is found automatically):
+
+```
+python scripts/generate_tls_credentials.py 192.168.5.177
+```
+
+The generated `SpotifyDiyThing/tlsCredentials.h` contains a private key and is ignored by Git; do not share or commit it.
+
+To use a different IP, change it in the firmware (`callbackURI` and `expectedCallbackIP` in [refreshToken.h](SpotifyDiyThing/refreshToken.h)), regenerate the certificate for the new IP, and update the Redirect URI in the Spotify dashboard. All three must match.
+
+The ESP32 serves the setup page over HTTP on port 80 and handles the Spotify callback over HTTPS on port 443. Because the certificate is self-signed, the browser shows a trust warning on the callback. The firmware cannot provide a publicly trusted certificate for a private IP.
+
+### Wokwi display simulation
+
+The project includes a Wokwi setup ([diagram.json](diagram.json), [wokwi.toml](wokwi.toml)) for the CYD firmware using an ESP32 DevKit and a separate ILI9341 display. It simulates the firmware's display output, but not the CYD touchscreen. On a fresh simulation, the firmware enters its Wi-Fi/Spotify configuration flow; real Spotify playback also requires your own Spotify credentials and account authorization.
+
+Install the Wokwi for VS Code extension, build the CYD environment with `pio run -e cyd`, then run **Wokwi: Start Simulator** from the Command Palette. Wokwi needs a free license for VS Code simulation; its first-use flow may ask you to sign in or create a Wokwi account.
+
 ### Arduino IDE
 
 If you want to use the Arduino IDE, you will need to do the following to get it working
+
+Note: The PlatformIO build scripts (Network include path, log suppression, partition table) are not applied in the Arduino IDE. You still need to generate `tlsCredentials.h` as described above, and you should turn off `SPOTIFY_DEBUG` in the SpotifyArduino library yourself so that it doesn't log tokens.
 
 The following libraries need to be installed for this project to work:
 
