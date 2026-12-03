@@ -5,3 +5,6 @@
 .pio
 .vscode
 /SpotifyDiyThing/tlsCredentials.h
+
+# Claude Code git worktrees
+.claude/worktrees/
