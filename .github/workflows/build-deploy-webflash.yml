@@ -28,21 +28,21 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Cache pip
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-
       - name: Cache PlatformIO
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.platformio
           key: ${{ runner.os }}-${{ hashFiles('**/lockfiles') }}
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install PlatformIO
@@ -61,7 +61,7 @@ jobs:
       - name: Build CYD
         run: platformio run -e cyd
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: CYD Firmware
           path: .pio/build/cyd/firmware.bin
@@ -82,7 +82,7 @@ jobs:
           cp -r images GitHubPages/
       # Build GitHub Page
       - name: Setup Github Page
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Build GitHub Page with Jekyll
         uses: actions/jekyll-build-pages@v1
@@ -91,7 +91,7 @@ jobs:
           destination: ./_site
 
       - name: Upload GitHub Page Artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
 
   # Deployment job
   deploy:
@@ -103,4 +103,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

@@ -1,8 +1,6 @@
 <div align="center">
 
-# SPOTIFY ● DIY ▲ THING ■
-
-🟥🟨🟦
+# SPOTIFY DIY THING
 
 **What's playing on Spotify, on a cheap ESP32 touch screen.**<br>
 Album art · title · artist · progress · touch controls · a screensaver while paused.
@@ -11,7 +9,7 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 | :---: | :---: |
 | ![Player screen with album art, progress bar and track info](images/player.jpg) | ![Pause screensaver with drifting triangles](images/screensaver.jpg) |
 
-**[▶ Install from your browser](https://www.haardt.design/Spotify-Diy-Thing/)** &nbsp;·&nbsp; Chrome or Edge on desktop
+**[Install from your browser](https://www.haardt.design/Spotify-Diy-Thing/)** &nbsp;·&nbsp; Chrome or Edge on desktop
 
 </div>
 
@@ -22,154 +20,11 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 
 ## ■ Contents
 
-| | | |
-| --- | --- | --- |
-| 🟥 [Hardware](#-hardware) | 🟨 [Setup](#-setup) | 🟦 [Using it](#-using-it) |
-| 🟥 [Build from source](#-build-from-source) | 🟨 [What's new in this fork](#-whats-new-in-this-fork) | 🟦 [Arduino IDE](#arduino-ide) |
+[What's new](#-whats-new-in-this-fork) · [Hardware](#-hardware) · [Setup](#-setup) · [Using it](#-using-it) · [Build from source](#-build-from-source)
 
 ---
 
-## 🟥 Hardware
-
-**One board: the "Cheap Yellow Display" (CYD).**
-ESP32-2432S028R · 320×240 touch LCD · the version with **one** USB port.
-
-| Where to buy | |
-| --- | --- |
-| [AliExpress](https://s.click.aliexpress.com/e/_DkSpIjB) | affiliate link* |
-| [AliExpress](https://s.click.aliexpress.com/e/_DkcmuCh) | affiliate link* |
-| [AliExpress](https://www.aliexpress.com/item/1005004502250619.htm) | |
-| [Makerfabs](https://www.makerfabs.com/sunton-esp32-2-8-inch-tft-with-touch.html) | |
-
-<sub>* Affiliate links from the original project.</sub>
-
-### Enclosure
-
-My build uses [Mechaela's CYD Snap Case](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/tree/main/3dModels/Mechaelas_CYD_Snap_Case), a 3D-printable snap-fit case.
-More CYD enclosures: [ESP32-Cheap-Yellow-Display › 3dModels](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/tree/main/3dModels).
-
----
-
-## 🟨 Setup
-
-Four steps, done once.
-
-### 1 ● Create a Spotify app
-
-1. Sign in to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard/login).
-2. Create an app (any name).
-3. Add this **Redirect URI**: `https://192.168.5.177/callback/`
-4. Keep the **Client ID** and **Client secret** for step 3.
-
-### 2 ▲ Flash the firmware
-
-**Easiest: the web flasher.**
-
-1. Plug in the CYD and open the **[web flasher](https://www.haardt.design/Spotify-Diy-Thing/)** in Chrome or Edge on a desktop.
-2. Close anything else using the port (e.g. a serial monitor).
-3. Click **Connect**, pick the port, click **Install**. Choose *erase* if the board ran other firmware before.
-
-> **Note:** the web build's HTTPS certificate is generated publicly, so its private key is effectively public. It is only used once, for the login on your own network. Want your own key or a different IP? [Build from source](#-build-from-source).
-
-### 3 ■ Enter WiFi and Spotify details
-
-The device opens its own WiFi network. Join it with your phone:
-
-| | |
-| --- | --- |
-| **Network** | `SpotifyDIY` |
-| **Password** | `thing123` |
-
-The setup page opens automatically. Tap **Configure WiFi**, then enter:
-
-- your WiFi (2.4 GHz only)
-- the Client ID and Client secret from step 1
-- leave *refresh token* empty
-
-Save. The device restarts.
-
-> Need this page again later? Press the reset button **twice** within 10 seconds.
-
-### 4 ● Log in to Spotify
-
-1. Give the device the IP **`192.168.5.177`** with a DHCP reservation in your router.
-2. On a phone or PC in the same network, open the address shown on the screen.
-3. Click **Spotify Auth** and allow access.
-4. Spotify redirects to `https://192.168.5.177/callback/`. Your browser warns about the certificate (it is self-signed): check you're on your home network and continue.
-
-**Done.** The screen now shows what you're playing.
-
----
-
-## 🟦 Using it
-
-```
-┌──────────┬──────────────────┬──────────┐
-│          │                  │          │
-│    ◀◀    │   ALBUM COVER    │    ▶▶    │
-│ previous │   play / pause   │   next   │
-│          │                  │          │
-├──────────┴──────────────────┴──────────┤
-│ ████████████░░░░░░  1:23 / 3:45        │  progress (no tap)
-├────────────────────────────────────────┤
-│ Title · Artist · Album                 │  tap: scroll long lines
-└────────────────────────────────────────┘
-```
-
-- **Paused?** A round play button sits on the cover.
-- **Screensaver** after 6 minutes of pause without a touch. Any tap wakes it (without pressing anything), and so does starting music on another device.
-- **Paused on your PC for a long time?** Tapping the cover still resumes it there.
-
----
-
-## 🟥 Build from source
-
-Use [PlatformIO](https://platformio.org/) (VS Code extension or CLI). There is one environment, `cyd`.
-
-```sh
-git clone https://github.com/jhaardt/Spotify-Diy-Thing.git
-cd Spotify-Diy-Thing
-
-# once: self-signed certificate for the login callback (needs OpenSSL;
-# Git for Windows' OpenSSL is found automatically)
-python scripts/generate_tls_credentials.py 192.168.5.177
-
-pio run -e cyd -t upload      # build and flash
-pio device monitor            # serial log, 115200 baud
-```
-
-> `SpotifyDiyThing/tlsCredentials.h` holds a **private key**. It is git-ignored. Don't share or commit it.
-
-### Using a different IP
-
-Three things must match:
-
-1. `callbackURI` and `expectedCallbackIP` in [refreshToken.h](SpotifyDiyThing/refreshToken.h)
-2. the certificate: `python scripts/generate_tls_credentials.py <your-ip>`
-3. the Redirect URI in the Spotify dashboard
-
-The device serves the setup page over HTTP (port 80) and the Spotify callback over HTTPS (port 443). If its IP doesn't match, it stops and logs the actual address.
-
-### Arduino IDE
-
-Possible, but second-class: none of the PlatformIO build scripts run. You must:
-
-- generate `tlsCredentials.h` as above
-- turn off `SPOTIFY_DEBUG` in the SpotifyArduino library by hand, so it doesn't log tokens
-- replace TFT_eSPI's `User_Setup.h` with [DisplayConfig/User_Setup.h](DisplayConfig/User_Setup.h)
-
-| Library | Purpose | Library manager |
-| --- | --- | --- |
-| [SpotifyArduino](https://github.com/witnessmenow/spotify-api-arduino) | Spotify API | no |
-| [ArduinoJson](https://github.com/bblanchon/ArduinoJson) | needed by SpotifyArduino | "ArduinoJson" |
-| [JPEGDEC](https://github.com/bitbank2/JPEGDEC) | album art decoding | "JPEGDEC" |
-| [WiFiManager](https://github.com/tzapu/WiFiManager) | WiFi setup portal | "WiFiManager" |
-| [ESP_DoubleResetDetector](https://github.com/khoih-prog/ESP_DoubleResetDetector) | double-reset detection | "ESP_DoubleResetDetector" |
-| [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI) | display driver | "TFT_eSPI" |
-
----
-
-## 🟨 What's new in this fork
+## ■ What's new in this fork
 
 ### Look
 
@@ -220,9 +75,149 @@ Possible, but second-class: none of the PlatformIO build scripts run. You must:
 
 ---
 
-<div align="center">
+## ■ Hardware
 
-● ▲ ■
+**One board: the "Cheap Yellow Display" (CYD).**
+ESP32-2432S028R · 320×240 touch LCD · the version with **one** USB port.
+
+| Where to buy | |
+| --- | --- |
+| [AliExpress](https://s.click.aliexpress.com/e/_DkSpIjB) | affiliate link* |
+| [AliExpress](https://s.click.aliexpress.com/e/_DkcmuCh) | affiliate link* |
+| [AliExpress](https://www.aliexpress.com/item/1005004502250619.htm) | |
+| [Makerfabs](https://www.makerfabs.com/sunton-esp32-2-8-inch-tft-with-touch.html) | |
+
+<sub>* Affiliate links from the original project.</sub>
+
+### Enclosure
+
+My build uses [Mechaela's CYD Snap Case](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/tree/main/3dModels/Mechaelas_CYD_Snap_Case), a 3D-printable snap-fit case.
+More CYD enclosures: [ESP32-Cheap-Yellow-Display › 3dModels](https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/tree/main/3dModels).
+
+---
+
+## ■ Setup
+
+Four steps, done once.
+
+### Step 1: Create a Spotify app
+
+1. Sign in to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard/login).
+2. Create an app (any name).
+3. Add this **Redirect URI**: `https://192.168.5.177/callback/`
+4. Keep the **Client ID** and **Client secret** for step 3.
+
+### Step 2: Flash the firmware
+
+**Easiest: the web flasher.**
+
+1. Plug in the CYD and open the **[web flasher](https://www.haardt.design/Spotify-Diy-Thing/)** in Chrome or Edge on a desktop.
+2. Close anything else using the port (e.g. a serial monitor).
+3. Click **Connect**, pick the port, click **Install**. Choose *erase* if the board ran other firmware before.
+
+> **Note:** the web build's HTTPS certificate is generated publicly, so its private key is effectively public. It is only used once, for the login on your own network. Want your own key or a different IP? [Build from source](#-build-from-source).
+
+### Step 3: Enter WiFi and Spotify details
+
+The device opens its own WiFi network. Join it with your phone:
+
+| | |
+| --- | --- |
+| **Network** | `SpotifyDIY` |
+| **Password** | `thing123` |
+
+The setup page opens automatically. Tap **Configure WiFi**, then enter:
+
+- your WiFi (2.4 GHz only)
+- the Client ID and Client secret from step 1
+- leave *refresh token* empty
+
+Save. The device restarts.
+
+> Need this page again later? Press the reset button **twice** within 10 seconds.
+
+### Step 4: Log in to Spotify
+
+1. Give the device the IP **`192.168.5.177`** with a DHCP reservation in your router.
+2. On a phone or PC in the same network, open the address shown on the screen.
+3. Click **Spotify Auth** and allow access.
+4. Spotify redirects to `https://192.168.5.177/callback/`. Your browser warns about the certificate (it is self-signed): check you're on your home network and continue.
+
+**Done.** The screen now shows what you're playing.
+
+---
+
+## ■ Using it
+
+```
+┌──────────┬──────────────────┬──────────┐
+│          │                  │          │
+│    ◀◀    │   ALBUM COVER    │    ▶▶    │
+│ previous │   play / pause   │   next   │
+│          │                  │          │
+├──────────┴──────────────────┴──────────┤
+│ ████████████░░░░░░  1:23 / 3:45        │  progress (no tap)
+├────────────────────────────────────────┤
+│ Title · Artist · Album                 │  tap: scroll long lines
+└────────────────────────────────────────┘
+```
+
+- **Paused?** A round play button sits on the cover.
+- **Screensaver** after 6 minutes of pause without a touch. Any tap wakes it (without pressing anything), and so does starting music on another device.
+- **Paused on your PC for a long time?** Tapping the cover still resumes it there.
+
+---
+
+## ■ Build from source
+
+Use [PlatformIO](https://platformio.org/) (VS Code extension or CLI). There is one environment, `cyd`.
+
+```sh
+git clone https://github.com/jhaardt/Spotify-Diy-Thing.git
+cd Spotify-Diy-Thing
+
+# once: self-signed certificate for the login callback (needs OpenSSL;
+# Git for Windows' OpenSSL is found automatically)
+python scripts/generate_tls_credentials.py 192.168.5.177
+
+pio run -e cyd -t upload      # build and flash
+pio device monitor            # serial log, 115200 baud
+```
+
+> `SpotifyDiyThing/tlsCredentials.h` holds a **private key**. It is git-ignored. Don't share or commit it.
+
+### Using a different IP
+
+Three things must match:
+
+1. `callbackURI` and `expectedCallbackIP` in [refreshToken.h](SpotifyDiyThing/refreshToken.h)
+2. the certificate: `python scripts/generate_tls_credentials.py <your-ip>`
+3. the Redirect URI in the Spotify dashboard
+
+The device serves the setup page over HTTP (port 80) and the Spotify callback over HTTPS (port 443). If its IP doesn't match, it stops and logs the actual address.
+
+### Arduino IDE
+
+Possible, but second-class: none of the PlatformIO build scripts run. You must:
+
+- generate `tlsCredentials.h` as above
+- turn off `SPOTIFY_DEBUG` in the SpotifyArduino library by hand, so it doesn't log tokens
+- replace TFT_eSPI's `User_Setup.h` with [DisplayConfig/User_Setup.h](DisplayConfig/User_Setup.h)
+
+| Library | Purpose | Library manager |
+| --- | --- | --- |
+| [SpotifyArduino](https://github.com/witnessmenow/spotify-api-arduino) | Spotify API | no |
+| [ArduinoJson](https://github.com/bblanchon/ArduinoJson) | needed by SpotifyArduino | "ArduinoJson" |
+| [JPEGDEC](https://github.com/bitbank2/JPEGDEC) | album art decoding | "JPEGDEC" |
+| [WiFiManager](https://github.com/tzapu/WiFiManager) | WiFi setup portal | "WiFiManager" |
+| [ESP_DoubleResetDetector](https://github.com/khoih-prog/ESP_DoubleResetDetector) | double-reset detection | "ESP_DoubleResetDetector" |
+| [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI) | display driver | "TFT_eSPI" |
+
+---
+
+---
+
+<div align="center">
 
 <sub>Display code sits behind [spotifyDisplay.h](SpotifyDiyThing/spotifyDisplay.h): implement it to add another screen.</sub>
 
