@@ -1,6 +1,6 @@
 {
     "name": "Spotify DIY Thing Firmware",
-    "new_install_prompt_erase": false,
+    "new_install_prompt_erase": true,
     "builds": [
         {
             "chipFamily": "ESP32",

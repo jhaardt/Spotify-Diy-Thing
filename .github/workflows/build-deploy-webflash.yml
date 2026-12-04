@@ -77,6 +77,9 @@ jobs:
           cp .pio/build/cyd/partitions.bin GitHubPages/ESPWebTools/cyd
           cp /home/runner/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin GitHubPages/ESPWebTools/cyd
           cp .pio/build/cyd/firmware.bin GitHubPages/ESPWebTools/cyd
+
+          # Photos shown on the page (kept once, in the repo's images/ folder)
+          cp -r images GitHubPages/
       # Build GitHub Page
       - name: Setup Github Page
         uses: actions/configure-pages@v5

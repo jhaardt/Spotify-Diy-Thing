@@ -37,7 +37,8 @@ DisplayConfig/User_Setup.h    TFT_eSPI config for Arduino IDE builds only (Platf
 platformio.ini                Single environment: cyd
 partitions_cyd.csv            2.5 MB app + 1.4 MB SPIFFS partition table, used by every env
 diagram.json, wokwi.toml      Wokwi simulation (ESP32 DevKit + ILI9341, no touch)
-GitHubPages/                  ESP Web Tools flasher page (deploys upstream-style firmware, not this fork)
+GitHubPages/                  ESP Web Tools flasher page for this fork (CI copies firmware + images/ in)
+images/                       README / flasher page photos (cropped, EXIF stripped)
 .github/workflows/            test-build.yml (arduino-cli compile on non-main branches),
                               build-deploy-webflash.yml (PlatformIO build + Pages deploy on main)
 ```

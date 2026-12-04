@@ -1,16 +1,18 @@
 # Spotify-Diy-Thing
 
-Something similar to the [Spotify Car Thing](https://carthing.spotify.com/), built with a cheap ESP32 Screen. Connects to your Spotify account and displays your currently playing song with its album art
+Something similar to the [Spotify Car Thing](https://carthing.spotify.com/), built with a cheap ESP32 Screen. Connects to your Spotify account and displays your currently playing song with its album art, with touch controls and an animated screensaver while paused.
 
-![image](https://user-images.githubusercontent.com/1562562/221344692-7dd359d3-2e64-4a09-850b-b619477c5043.png)
+| Player | Screensaver |
+| --- | --- |
+| ![Player screen with album art, progress bar and track info](images/player.jpg) | ![Pause screensaver with drifting triangles](images/screensaver.jpg) |
 
-This project is a Work in Progress!
+**Install it from your browser: [Spotify DIY Thing web flasher](https://www.haardt.design/Spotify-Diy-Thing/)** (Chrome or Edge on desktop). See [Project Setup](#project-setup) first.
 
 > This is a fork of [witnessmenow/Spotify-Diy-Thing](https://github.com/witnessmenow/Spotify-Diy-Thing). See [Changes in this fork](#changes-in-this-fork) for what differs from the original.
 
-## Help Support what I do!
+## Support the original author
 
-[If you enjoy my work, please consider becoming a Github sponsor!](https://github.com/sponsors/witnessmenow/)
+This project is based on Brian Lough's original. [If you enjoy his work, please consider becoming his Github sponsor!](https://github.com/sponsors/witnessmenow/)
 
 ## Changes in this fork
 
@@ -27,14 +29,14 @@ This project is a Work in Progress!
 - **Pause indicator.** When playback is paused, a round white play button is drawn over the middle of the album cover, blended smoothly into the cover. It is removed when playback resumes. Tapping the cover briefly shows a green button with the action you just triggered.
 - **Instant feedback.** Play/pause, next and previous update the screen immediately: the pause icon appears or disappears and the progress bar stops or resumes without waiting for Spotify. If the request fails, the screen goes back to the real state. Removing the pause icon restores the saved pixels under it rather than redrawing the whole cover.
 - **Smoother progress bar with time.** The progress bar is redrawn every 200 ms in an off-screen buffer, so it doesn't flicker. Elapsed and total time (for example `1:23 / 3:45`) are shown in the middle of the bar. The time is drawn in Jost with smooth edges: black over the white part of the bar, white over the grey part.
-- **Screensaver.** After 10 minutes of pause (or nothing playing) without a touch, the screen switches to an animated screensaver: white and grey irregular triangles drift, spin and slowly grow, joined by a faint web of lines between nearby corners. Tap the screen to return to the player. While it runs, Spotify is checked every 8 seconds instead of 5. The delay is `screensaverDelay` in [spotifyLogic.h](SpotifyDiyThing/spotifyLogic.h); the look (number of shapes, line length, sizes) is set at the top of [screensaver.h](SpotifyDiyThing/screensaver.h).
-  - Known issue: starting playback from another device (for example the Spotify app on a PC) doesn't wake the screensaver yet. Tap the screen instead.
+- **Screensaver.** After 10 minutes of pause (or nothing playing) without a touch, the screen switches to an animated screensaver: 14 irregular triangles drift and spin at different speeds and slowly grow, joined by a faint web of lines between nearby corners. It runs at about 30 fps and only sends the changed parts of the screen to the display. Tap the screen to return to the player. The delay is `screensaverDelay` in [spotifyLogic.h](SpotifyDiyThing/spotifyLogic.h); the look (number of shapes, speeds, line length, sizes) is set in [screensaver.h](SpotifyDiyThing/screensaver.h).
+  - Known issue: starting playback from another device (for example the Spotify app on a PC) may not wake the screensaver. Tap the screen instead.
 - **HTTPS Spotify callback.** Spotify no longer accepts plain-HTTP redirect URIs for non-loopback addresses, so the device now handles the OAuth callback over HTTPS on port 443 with a locally generated self-signed certificate. See [HTTPS Spotify callback](#https-spotify-callback).
 - **Wokwi simulation.** A Wokwi setup lets you run the CYD firmware's display output in VS Code without hardware. See [Wokwi display simulation](#wokwi-display-simulation).
 
 ### Reliability improvements
 
-- **All network traffic in the background.** Polling (every 5 seconds, or 10 seconds after an error), play/pause, next/previous and album-art downloads all run on a separate FreeRTOS task. The main loop only draws and handles touch input, so it never freezes while waiting for Spotify.
+- **All network traffic in the background.** Polling (every 2 seconds, or 10 seconds after repeated errors), play/pause, next/previous and album-art downloads all run on a separate FreeRTOS task on the ESP32's other core (core 0, next to WiFi). The main loop on core 1 only draws and handles touch input, so neither the player nor the screensaver stutters while waiting for Spotify. The Spotify library is given a network client that sleeps while waiting for data instead of busy-waiting, which keeps core 0's watchdog happy.
 - **No flicker from out-of-date responses.** Responses from polls that started before your latest tap are ignored. For a moment after play/pause, a conflicting state from Spotify is double-checked rather than shown, so the pause icon doesn't flicker.
 - **Faster track changes.** The device polls shortly after next/previous, and as soon as a song ends, rather than waiting for the next regular poll.
 - **More robust album art.** The old cover stays on screen until the new one has fully downloaded, then the two are swapped. Missing or partial image lists no longer cause crashes. A suitable available image size is chosen for each display, over-long URLs are rejected safely, and failed downloads are retried with increasing delays (2 s up to 30 s).
@@ -68,38 +70,22 @@ This project is a Work in Progress!
 - **NFC support.** The PN532 NFC reader integration (`nfc.h`), its library dependency and the related display messages have been removed.
 - **Other build targets.** Only the single-USB Cheap Yellow Display (`cyd`) is built. The `cyd2usb` and `trinity` (LED matrix) environments, their CI steps and their web-flasher buttons have been removed. The matrix code is still in the repository but is no longer built or maintained.
 
+### Web flasher
+
+The [web flasher](https://www.haardt.design/Spotify-Diy-Thing/) installs this fork. GitHub Actions builds it from the latest `main` on every push and publishes it to GitHub Pages.
+
 ## Hardware Required
 
-This project is designed to make use of basically ready to go hardware, so is very easy to get up and running
-
-Currently this project runs on two types of hardware:
-
-### "Cheap Yellow Display" (CYD)
-
-An ESP32 With Built in 320x240 LCD with Touch Screen (ESP32-2432S028R), buy from wherever works out cheapest for you:
+This fork runs on one board: the "Cheap Yellow Display" (CYD), an ESP32 with a built-in 320x240 LCD touch screen (ESP32-2432S028R, the version with a single USB port). Buy it from wherever works out cheapest for you:
 
 - [Aliexpress\*](https://s.click.aliexpress.com/e/_DkSpIjB)
 - [Aliexpress\*](https://s.click.aliexpress.com/e/_DkcmuCh)
 - [Aliexpress](https://www.aliexpress.com/item/1005004502250619.htm)
 - [Makerfabs](https://www.makerfabs.com/sunton-esp32-2-8-inch-tft-with-touch.html)
 
-### Matrix panel (ESP32 Trinity)
+\* = Affiliate links from the original project
 
-It's built to work with the [ESP32 Trinity](https://github.com/witnessmenow/ESP32-Trinity), an open source board I created for controlling Hub75 Matrix panels, but it will does work with any ESP32 that breaks out enough pins.
-
-The display it uses is a 64x64 HUB75 Matrix Panel.
-
-All the parts can be purchased from Makerfabs.com:
-
-- [ESP32 Trinity](https://www.makerfabs.com/esp32-trinity.html)
-- [64 x 64 Matrix Panel](https://www.makerfabs.com/64x64-rgb-led-matrix-3mm-pitch.html)
-- Optional: [5V Power Supply](https://www.makerfabs.com/5v-6a-ac-dc-power-adapter-with-cable.html) - You can alternatively use a USB-C power supply
-
-\* = Affilate Link
-
-### BYOD (Bring your own display)
-
-I've tried to design this project to be modular and have abstracted the display code behind an interface, so it should be pretty easy to get it up and running with a different type of display.
+The display code sits behind an interface ([spotifyDisplay.h](SpotifyDiyThing/spotifyDisplay.h)), so another display can be added by implementing it.
 
 ## Project Setup
 
@@ -116,9 +102,21 @@ In order to use this project, you will need to create an application on the Spot
 
 ### Step 2 - Flash the Project
 
-This fork must be built and flashed from source, because the firmware has to include your own TLS certificate. Follow the [Code](#code) section below.
+#### Option A: Web flasher (easiest)
 
-Note: The [web flasher](https://witnessmenow.github.io/Spotify-Diy-Thing) installs the original upstream firmware, not this fork.
+1. Connect the CYD with a USB cable and open the [Spotify DIY Thing web flasher](https://www.haardt.design/Spotify-Diy-Thing/) in Chrome or Edge on a desktop computer.
+2. Click **Connect**, pick the board's serial port and click **Install**. When asked, choose to erase the device if it ran other firmware before (this clears saved WiFi and Spotify settings).
+3. Close anything else using the port (for example a serial monitor) first.
+
+The web-flashed firmware expects the device at `192.168.5.177` (see Step 4). Its HTTPS certificate for the Spotify login callback is generated by the public build, so its private key is effectively public. That only matters during the one-time login on your own network, but if you'd rather use your own key, or need a different IP, use option B.
+
+#### Option B: Build from source
+
+Clone this fork and follow the [Code](#code) section below:
+
+```
+git clone https://github.com/jhaardt/Spotify-Diy-Thing.git
+```
 
 ### Step 3 - Adding your Wifi and Spotify Details
 
@@ -213,21 +211,10 @@ The following libraries need to be installed for this project to work:
 | ---------------------------------------------- | ------------------------------- | ---------------- |
 | [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI) | For controlling the LCD Display | Yes ("tft_espi") |
 
-#### Matrix Panel Specific libraries
-
-| Library Name/Link                                                                                 | Purpose                          | Library manager          |
-| ------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------ |
-| [ESP32-HUB75-MatrixPanel-I2S-DMA](https://github.com/mrfaptastic/ESP32-HUB75-MatrixPanel-I2S-DMA) | For controlling the LED Matrix   | Yes ("ESP32 MATRIX DMA") |
-| [Adafruit GFX library](https://github.com/adafruit/Adafruit-GFX-Library)                          | Dependency of the Matrix library | Yes ("Adafruit GFX")     |
-
 #### Cheap Yellow Display Display Config
 
 The CYD version of the project makes use of [TFT_eSPI library by Bodmer](https://github.com/Bodmer/TFT_eSPI).
 
 TFT_eSPI is configured using a "User_Setup.h" file in the library folder, you will need to replace this file with the one in the `DisplayConfig` folder of this repo.
 
-#### Display Selection
-
-At the top of the `SpotifyDiyThing.ino` file, there is a section labeled "Display Type", follow the instructions there for how to enable the different displays.
-
-Note: By default it will use the Cheap Yellow Display
+Note: The Arduino IDE builds for the Cheap Yellow Display by default.
