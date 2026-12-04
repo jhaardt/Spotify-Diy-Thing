@@ -29,14 +29,12 @@ scripts/                      PlatformIO extra_scripts + standalone generators
   add_network_include.py      (pre) adds the core's Network library to CPPPATH so Network.h resolves
   suppress_spotify_sensitive_logs.py  (pre) patches .pio/libdeps/<env>/SpotifyArduino: no token logging,
                               5 s timeout, any 2xx counts as success for player commands
-  merge_wokwi_firmware.py     (post) writes .pio/build/<env>/firmware.merged.bin for Wokwi
   generate_tls_credentials.py Standalone: writes SpotifyDiyThing/tlsCredentials.h via OpenSSL
   generate_ui_assets.py       Standalone: renders fonts/Jost into SpotifyDiyThing/uiAssets.h (needs pillow, fonttools)
 fonts/Jost/                   Source font (SIL OFL) for uiAssets.h
 DisplayConfig/User_Setup.h    TFT_eSPI config for Arduino IDE builds only (PlatformIO uses build_flags)
 platformio.ini                Single environment: cyd
 partitions_cyd.csv            2.5 MB app + 1.4 MB SPIFFS partition table, used by every env
-diagram.json, wokwi.toml      Wokwi simulation (ESP32 DevKit + ILI9341, no touch)
 GitHubPages/                  ESP Web Tools flasher page for this fork (CI copies firmware + images/ in)
 images/                       README / flasher page photos (cropped, EXIF stripped)
 .github/workflows/            test-build.yml (arduino-cli compile on non-main branches),
@@ -128,8 +126,6 @@ pip install pillow fonttools
 python scripts/generate_ui_assets.py
 ```
 
-**Wokwi:** build `cyd`, then run "Wokwi: Start Simulator" in VS Code. It uses `firmware.merged.bin` from the post-build script. It shows display output only (no touch) and starts in the WiFi config flow.
-
 **Arduino IDE:** possible but second-class. None of the PlatformIO scripts run, so you must copy `DisplayConfig/User_Setup.h` into TFT_eSPI, disable `SPOTIFY_DEBUG` in the SpotifyArduino library by hand, and still generate `tlsCredentials.h`.
 
 ## Tests
@@ -138,8 +134,7 @@ There is no unit test suite and no `test/` directory. Verification today is:
 
 1. **Compile `cyd`.** `pio run`. This is the minimum bar for any change.
 2. **CI.** `test-build.yml` compiles the sketch with `arduino-cli` on pushes to non-main branches (it is `continue-on-error`, so a red step won't fail the job: check the log). `build-deploy-webflash.yml` does the PlatformIO `cyd` build on `main`. Note that CI does not run `generate_tls_credentials.py`, so CI builds of this fork can fail on the missing `tlsCredentials.h`.
-3. **Wokwi** for layout and boot-flow changes on the CYD.
-4. **On hardware** for anything touching touch, networking, OAuth, or timing. Watch the serial monitor for `Spotify polling error`, `Album art failed`, and stack/heap crashes from the background task.
+3. **On hardware** for anything touching touch, networking, OAuth, or timing. Watch the serial monitor for `Spotify polling error`, `Album art failed`, and stack/heap crashes from the background task.
 
 If you add host-side tests, PlatformIO's `pio test -e native` with a `[env:native]` is the natural fit; logic in `spotifyLogic.h` would first need to be separated from Arduino/FreeRTOS calls.
 
