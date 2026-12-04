@@ -123,7 +123,7 @@ unsigned long wifiReconnectInterval = 30000;      // How long to wait before for
 const unsigned long imageRetryMinDelay = 2000;
 const unsigned long imageRetryMaxDelay = 30000;
 
-const unsigned long screensaverDelay = 10UL * 60UL * 1000UL; // Paused this long (no touch) -> screensaver
+const unsigned long screensaverDelay = 6UL * 60UL * 1000UL; // Paused this long (no touch) -> screensaver
 unsigned long screensaverIdleSince = 0;                      // last time playing or touched (main loop only)
 
 unsigned long delayBetweenProgressUpdates = 200; // Progress bar refresh interval (0.2 seconds)
