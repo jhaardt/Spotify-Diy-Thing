@@ -1,46 +1,257 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spotify DIY Thing · Web installer</title>
+  <meta name="description" content="Flash the Spotify DIY Thing firmware onto a Cheap Yellow Display (ESP32-2432S028R) from your browser.">
+  <meta name="color-scheme" content="dark">
+  <script type="module" src="https://unpkg.com/esp-web-tools@7.3.1/dist/web/install-button.js?module"></script>
+  <style>
+    /* Jost is copied in from the repo's fonts/ folder by the deploy workflow. */
+    @font-face {
+      font-family: "Jost";
+      src: url("fonts/Jost/Jost%5Bwght%5D.ttf") format("truetype");
+      font-weight: 100 900;
+      font-display: swap;
+    }
 
+    /* Same palette as the device UI (cheapYellowLCD.h). */
+    :root {
+      --ink: #000;
+      --paper: #f5f1e6;
+      --muted: #96928a;
+      --track: #303030;
+      --red: #dd3326;
+      --yellow: #f4be1e;
+      --green: #1ed760;
+    }
 
+    * { box-sizing: border-box; }
+
+    html { background: var(--ink); }
+
+    body {
+      margin: 0;
+      color: var(--paper);
+      font: 400 17px/1.55 "Jost", "Futura", "Century Gothic", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 72px 24px 56px;
+    }
+
+    a { color: var(--paper); text-decoration-color: var(--muted); text-underline-offset: 3px; }
+    a:hover { color: var(--green); text-decoration-color: var(--green); }
+
+    code {
+      font: 500 0.92em ui-monospace, "Cascadia Mono", Consolas, monospace;
+      color: var(--yellow);
+    }
+
+    /* Header */
+    h1 {
+      margin: 0;
+      font-weight: 600;
+      font-size: clamp(34px, 7vw, 56px);
+      letter-spacing: 0.08em;
+      line-height: 1.05;
+    }
+    .tagline { margin: 14px 0 0; font-size: 20px; }
+    .features { margin: 6px 0 0; color: var(--muted); }
+
+    /* Bauhaus rule: red · yellow · paper */
+    .rule {
+      display: flex;
+      gap: 6px;
+      margin: 32px 0 40px;
+    }
+    .rule span { height: 4px; }
+    .rule span:nth-child(1) { width: 48px; background: var(--red); }
+    .rule span:nth-child(2) { width: 24px; background: var(--yellow); }
+    .rule span:nth-child(3) { flex: 1; background: var(--track); }
+
+    /* Photos */
+    .shots {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 0;
+    }
+    .shots figure { margin: 0; }
+    .shots img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 800 / 484;
+      object-fit: cover;
+      border-radius: 6px;
+      background: var(--track);
+    }
+    .shots figcaption {
+      margin-top: 8px;
+      font-size: 13px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    /* Sections */
+    h2 {
+      margin: 56px 0 18px;
+      font-weight: 600;
+      font-size: 15px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+    h2::before {
+      content: "";
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      margin-right: 12px;
+      background: var(--red);
+      vertical-align: 1px;
+    }
+
+    /* Install card */
+    .install {
+      padding: 28px;
+      border: 1px solid var(--track);
+      border-radius: 8px;
+    }
+    .board { margin: 0 0 20px; }
+    .board strong { font-weight: 600; }
+    .board span { color: var(--muted); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 30px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--paper);
+      color: var(--ink);
+      font: 600 16px/1 "Jost", system-ui, sans-serif;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background-color 0.15s;
+    }
+    .btn:hover, .btn:focus-visible { background: var(--green); outline: none; }
+    .btn svg { width: 12px; height: 14px; fill: currentColor; }
+
+    .warn {
+      margin: 0;
+      padding-left: 14px;
+      border-left: 3px solid var(--yellow);
+      color: var(--paper);
+    }
+
+    .hint { margin: 18px 0 0; font-size: 15px; color: var(--muted); }
+
+    /* Steps */
+    ol.steps {
+      list-style: none;
+      counter-reset: step;
+      margin: 0;
+      padding: 0;
+    }
+    ol.steps li {
+      counter-increment: step;
+      position: relative;
+      padding: 0 0 18px 48px;
+    }
+    ol.steps li::before {
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: 1px;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid var(--muted);
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 26px;
+      text-align: center;
+    }
+    ol.steps li strong { font-weight: 600; }
+
+    .note {
+      margin: 8px 0 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    footer {
+      margin-top: 64px;
+      padding-top: 20px;
+      border-top: 1px solid var(--track);
+      font-size: 14px;
+      color: var(--muted);
+    }
+    footer a { color: var(--muted); }
+
+    @media (max-width: 560px) {
+      main { padding-top: 48px; }
+      .shots { grid-template-columns: 1fr; }
+      .install { padding: 22px; }
+    }
+  </style>
+</head>
 <body>
-    <h1>Spotify DIY Thing</h1>
+  <main>
+    <header>
+      <h1>SPOTIFY DIY THING</h1>
+      <p class="tagline">What's playing on Spotify, on a cheap ESP32 touch screen.</p>
+      <p class="features">Album art · title · artist · progress · touch controls · a screensaver while paused.</p>
+      <div class="rule" aria-hidden="true"><span></span><span></span><span></span></div>
+    </header>
 
-    <p>Shows your currently playing Spotify song with its album art on a cheap ESP32 touch screen (the "Cheap Yellow Display"), with touch controls and a screensaver while paused.</p>
-
-    <p>This installs the <a href="https://github.com/jhaardt/Spotify-Diy-Thing">jhaardt/Spotify-Diy-Thing</a> fork, built from its latest <code>main</code>.</p>
-
-    <img src="images/player.jpg" alt="The player screen showing album art, progress and track info" height="250px">
-    <img src="images/screensaver.jpg" alt="The pause screensaver with drifting triangles" height="250px">
-
-    <div id="main" style="display: none;">
-
-
-        <span>After flashing the project, please follow the steps on the <a href="https://github.com/jhaardt/Spotify-Diy-Thing#project-setup">project's Github page</a> for setting it up
-
-        </span>
-
-        <br>
-        <span>CYD (ESP32-2432S028R)</span>
-        <script type="module" src="https://unpkg.com/esp-web-tools@7.3.1/dist/web/install-button.js?module"></script>
-        <esp-web-install-button id="installButton" manifest="ESPWebTools/cyd/manifest.json"></esp-web-install-button>
-        <br>
-        <span>NOTE: Make sure to close anything using your devices com port (e.g. Serial monitor)</span>
-    </div>
-    <div id="notSupported" style="display: none;">
-        Your browser does not support the Web Serial API.
+    <div class="shots">
+      <figure>
+        <img src="images/player.jpg" alt="Player screen with album art, progress bar and track info">
+        <figcaption>Player</figcaption>
+      </figure>
+      <figure>
+        <img src="images/screensaver.jpg" alt="Pause screensaver with drifting triangles">
+        <figcaption>Screensaver</figcaption>
+      </figure>
     </div>
 
+    <h2>Install</h2>
+    <section class="install">
+      <p class="board"><strong>Cheap Yellow Display</strong> <span>· ESP32-2432S028R · one USB port</span></p>
 
-    <script>
-        if(navigator.serial){
-            document.getElementById("notSupported").style.display = 'none';
-            document.getElementById("main").style.display = 'block';
-        } else {
-            document.getElementById("notSupported").style.display = 'block';
-            document.getElementById("main").style.display = 'none';
-        }
-    </script>
+      <esp-web-install-button manifest="ESPWebTools/cyd/manifest.json">
+        <button slot="activate" class="btn" type="button">
+          <svg viewBox="0 0 12 14" aria-hidden="true"><path d="M0 0l12 7-12 7z"/></svg>
+          Connect &amp; install
+        </button>
+        <p slot="unsupported" class="warn">Your browser can't talk to USB devices. Open this page in <strong>Chrome</strong> or <strong>Edge</strong> on a desktop computer.</p>
+        <p slot="not-allowed" class="warn">Web Serial needs a secure connection. Open this page over <strong>https://</strong>.</p>
+      </esp-web-install-button>
 
+      <p class="hint">Close anything else using the port (e.g. a serial monitor) first. Choose <em>erase</em> if the board ran other firmware before.</p>
+    </section>
+
+    <h2>Then</h2>
+    <ol class="steps">
+      <li>Create an app in the <a href="https://developer.spotify.com/dashboard">Spotify Developer Dashboard</a> with the Redirect URI <code>https://192.168.5.177/callback/</code>.</li>
+      <li>Join the WiFi <code>SpotifyDIY</code> (password <code>thing123</code>) and enter your WiFi plus the app's Client ID and secret.</li>
+      <li>Reserve <code>192.168.5.177</code> for the device in your router, open the address on its screen and tap <strong>Spotify Auth</strong>.</li>
+    </ol>
+    <p class="note">Full walkthrough in the <a href="https://github.com/jhaardt/Spotify-Diy-Thing#-setup">README</a>. This build's HTTPS certificate is generated in public CI, so its key is effectively public; it's only used once, for the login on your own network.</p>
+
+    <footer>
+      Built from the latest <code>main</code> of <a href="https://github.com/jhaardt/Spotify-Diy-Thing">jhaardt/Spotify-Diy-Thing</a>,
+      a fork of <a href="https://github.com/witnessmenow/Spotify-Diy-Thing">witnessmenow/Spotify-Diy-Thing</a> by Brian Lough.
+      Set in <a href="https://github.com/indestructible-type/Jost">Jost</a> (SIL OFL).
+    </footer>
+  </main>
 </body>
-
 </html>

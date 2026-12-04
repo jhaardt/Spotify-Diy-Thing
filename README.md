@@ -9,12 +9,12 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 | :---: | :---: |
 | ![Player screen with album art, progress bar and track info](images/player.jpg) | ![Pause screensaver with drifting triangles](images/screensaver.jpg) |
 
-**[Install from your browser](https://www.haardt.design/Spotify-Diy-Thing/)** &nbsp;·&nbsp; Chrome or Edge on desktop
+**[▶ Install from your browser](https://www.haardt.design/Spotify-Diy-Thing/)** &nbsp;·&nbsp; Chrome or Edge on desktop
 
 </div>
 
 > Fork of [witnessmenow/Spotify-Diy-Thing](https://github.com/witnessmenow/Spotify-Diy-Thing) by Brian Lough.
-> If you like his work, [consider sponsoring him](https://github.com/sponsors/witnessmenow/).
+> If you like this project, [consider sponsoring him](https://github.com/sponsors/witnessmenow/).
 
 ---
 

@@ -80,6 +80,10 @@ jobs:
 
           # Photos shown on the page (kept once, in the repo's images/ folder)
           cp -r images GitHubPages/
+
+          # Jost, the same typeface the device uses
+          mkdir -p GitHubPages/fonts
+          cp -r fonts/Jost GitHubPages/fonts/
       # Build GitHub Page
       - name: Setup Github Page
         uses: actions/configure-pages@v6
