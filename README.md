@@ -7,7 +7,7 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 
 | Player | Screensaver |
 | :---: | :---: |
-| ![Player screen with album art, progress bar and track info](images/player.jpg) | ![Pause screensaver with drifting triangles](images/screensaver.jpg) |
+| ![Player screen with album art, progress bar and track info](images/player.jpg) | ![Pause screensaver with drifting triangles and album covers](images/screensaver.jpg) |
 
 **[▶ Install from your browser](https://www.haardt.design/Spotify-Diy-Thing/)** &nbsp;·&nbsp; Chrome or Edge on desktop
 
@@ -31,7 +31,7 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 - **Flat, minimal interface.** Black background, warm white text, Spotify-style skip symbols that flash green when pressed. Setup screens use red and yellow accents.
 - **[Jost](https://github.com/indestructible-type/Jost) font.** A geometric typeface in the Bauhaus/Futura tradition, drawn with smooth edges. Long lines end in "…". [SIL Open Font License 1.1](fonts/Jost/OFL.txt).
 - **Smooth progress bar.** White pill on a grey track with `1:23 / 3:45` in the middle. The fill edge is anti-aliased at 1/16-pixel precision, so it glides instead of stepping.
-- **Screensaver.** 14 irregular triangles drift, spin and grow, joined by a faint web of lines. Anti-aliased, about 30 fps. Settings: `screensaverDelay` in [spotifyLogic.h](SpotifyDiyThing/spotifyLogic.h), the look in [screensaver.h](SpotifyDiyThing/screensaver.h).
+- **Screensaver.** 10 irregular triangles and 3 of your recent album covers drift, spin, grow and change shape, joined by a faint web of lines. The device keeps the last 24 different covers (every new album until it has 24, then every 5th replaces the oldest). Anti-aliased, about 30 fps. Settings: `screensaverDelay` in [spotifyLogic.h](SpotifyDiyThing/spotifyLogic.h), the look in [screensaver.h](SpotifyDiyThing/screensaver.h).
 
 ### Feel
 

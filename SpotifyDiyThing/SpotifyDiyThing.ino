@@ -83,6 +83,8 @@ YieldingClient spotifyNet(client); // what SpotifyArduino talks through (see yie
 
 #include "spotifyDisplay.h"
 
+#include "coverArchive.h"
+
 #include "spotifyLogic.h"
 
 #include "configFile.h"

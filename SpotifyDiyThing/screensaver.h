@@ -31,6 +31,16 @@
 // They are clipped to the band rows, so each line is rasterised only once per
 // frame in total (TFT_eSPI's drawWedgeLine rescans the whole line per band).
 //
+// Up to three album covers from the cover archive (coverArchive.h) live among
+// the triangles and behave like them: drift, bounce, spin, grow and shrink,
+// change shape (stretch and shear) and join the web. Each is decoded once into
+// a 64 x 64 thumbnail (8 KB) and mapped onto its parallelogram every frame.
+// When a cover has had its time the next archived one that isn't on screen
+// takes its place; that decode (~50 ms) is a short hitch every ~25 s.
+// Memory is tight: with WiFi up, a Spotify TLS handshake needs ~50 KB, and
+// bigger cover buffers made every poll fail (PSA out of memory). Buffers are
+// only allocated for covers that exist and are freed with the screensaver.
+//
 // Don't add SPI DMA here: it gained only ~3 fps, made the stalls during
 // Spotify polls longer and coincided with spontaneous resets on hardware.
 // ----------------------------------------------------------------------------
@@ -72,6 +82,17 @@ public:
     {
       spawn(shapes[i], true);
     }
+
+    nextCoverSlot = random(COVER_ARCHIVE_SLOTS);
+    for (int i = 0; i < COVER_COUNT; i++)
+    {
+      covers[i] = {};
+      covers[i].slot = -1;
+    }
+    for (int i = 0; band.created() && i < COVER_COUNT; i++)
+    {
+      spawnCover(covers[i], true);
+    }
     lastFrameAt = millis();
   }
 
@@ -80,6 +101,12 @@ public:
     if (band.created())
     {
       band.deleteSprite();
+    }
+    for (int i = 0; i < COVER_COUNT; i++)
+    {
+      free(covers[i].pixels);
+      covers[i].pixels = nullptr;
+      covers[i].slot = -1;
     }
   }
 
@@ -101,6 +128,7 @@ public:
     unsigned long frameStart = micros();
 #endif
     advance(dt);
+    advanceCovers(dt);
     buildLinks();
     render();
 #if SCREENSAVER_STATS
@@ -111,8 +139,11 @@ public:
   bool antialias = true;
 
 private:
-  static const int SHAPE_COUNT = 14;
-  static const int MAX_LINKS = SHAPE_COUNT * (SHAPE_COUNT - 1) / 2;
+  static const int SHAPE_COUNT = 10;
+  static const int COVER_COUNT = 3;
+  static const int NODE_COUNT = SHAPE_COUNT + COVER_COUNT; // everything the web joins
+  static const int MAX_LINKS = NODE_COUNT * (NODE_COUNT - 1) / 2;
+  static const int THUMB = 64; // cover thumbnail edge: 8 KB each
   static const unsigned long FRAME_INTERVAL_MS = 33;
   static const unsigned long MAX_FRAME_STEP_MS = 50;
   static constexpr float LINK_DISTANCE = 210.0f; // long, spidery web between distant shapes
@@ -137,6 +168,42 @@ private:
     int16_t top, bottom, left, right;
   };
 
+  struct Cover
+  {
+    uint16_t *pixels; // THUMB x THUMB, display byte order; allocated on first use
+    int slot;         // archive slot shown, -1: none (waiting to retry)
+    float x, y, vx, vy; // centre
+    float angle, spin;  // radians, radians per second
+    float maxSize;      // edge length when fully grown
+    // Shape morphs from 0 to 1 over the life: stretch (U longer, V shorter)
+    // and shear (V leaning along U)
+    float stretch0, stretch1, shear0, shear1;
+    float age, life; // seconds
+    uint8_t shade;   // outline grey
+
+    // Derived each frame
+    float fade;
+    float ux, uy, vx2, vy2; // edge vectors
+    float fx[4], fy[4];     // corners, sub-pixel
+    int16_t px[4], py[4];   // corners, rounded
+    int16_t top, bottom, left, right;
+  };
+
+  // A triangle or a cover, as seen by the web
+  struct Node
+  {
+    float x, y, fade; // centre
+    int corners;
+    const float *fx, *fy;
+    const int16_t *px, *py;
+  };
+
+  struct ThumbTarget
+  {
+    uint16_t *pixels;
+    int srcW, srcH; // decoded size
+  };
+
   struct Link
   {
     float fx0, fy0, fx1, fy1;
@@ -153,6 +220,8 @@ private:
   unsigned long lastFrameAt = 0;
 
   Shape shapes[SHAPE_COUNT];
+  Cover covers[COVER_COUNT] = {};
+  int nextCoverSlot = 0; // where the search for the next cover starts
   Link links[MAX_LINKS];
   int linkCount = 0;
 
@@ -259,11 +328,311 @@ private:
     }
   }
 
-  static int nearestCorner(const Shape &s, float x, float y)
+  // ---- Album covers ----
+  //
+  // A cover behaves like a triangle: it drifts, bounces, spins, grows and
+  // shrinks over its life and joins the web from its four corners. Its shape
+  // is a parallelogram that slowly stretches and shears from one random shape
+  // to another. Each frame the thumbnail is mapped onto it by inverse affine
+  // mapping (nearest pixel), then the outline is drawn anti-aliased.
+
+  // JPEGDEC callback: scales a decoded block into the thumbnail (pUser).
+  // Thumbnail pixel (u, v) takes decoded pixel (u * srcW / THUMB, v * srcH / THUMB).
+  static int thumbDraw(JPEGDRAW *pDraw)
+  {
+    ThumbTarget *t = (ThumbTarget *)pDraw->pUser;
+    int vStart = (pDraw->y * THUMB + t->srcH - 1) / t->srcH;
+    int vEnd = min(((pDraw->y + pDraw->iHeight) * THUMB + t->srcH - 1) / t->srcH, THUMB);
+    int uStart = (pDraw->x * THUMB + t->srcW - 1) / t->srcW;
+    int uEnd = min(((pDraw->x + pDraw->iWidth) * THUMB + t->srcW - 1) / t->srcW, THUMB);
+    for (int v = vStart; v < vEnd; v++)
+    {
+      const uint16_t *row = &pDraw->pPixels[(v * t->srcH / THUMB - pDraw->y) * pDraw->iWidth];
+      for (int u = uStart; u < uEnd; u++)
+      {
+        t->pixels[v * THUMB + u] = row[u * t->srcW / THUMB - pDraw->x];
+      }
+    }
+    return 1;
+  }
+
+  bool loadCover(Cover &c, int slot)
+  {
+    char path[16];
+    coverArchiveSlotPath(slot, path, sizeof(path));
+    if (!coverArchiveLock(pdMS_TO_TICKS(20)))
+      return false; // being replaced right now; try another time
+
+    bool ok = false;
+    if (jpeg.open(path, myOpen, myClose, myRead, mySeek, thumbDraw))
+    {
+      // Most reduction that still leaves at least THUMB pixels (300 px: 1/4)
+      int imageW = jpeg.getWidth();
+      int imageH = jpeg.getHeight();
+      int divisor = 8;
+      while (divisor > 1 && (imageW / divisor < THUMB || imageH / divisor < THUMB))
+        divisor /= 2;
+      const int scales[] = {0, 0, JPEG_SCALE_HALF, 0, JPEG_SCALE_QUARTER, 0, 0, 0, JPEG_SCALE_EIGHTH};
+      ThumbTarget target = {c.pixels, (imageW + divisor - 1) / divisor, (imageH + divisor - 1) / divisor};
+      if (target.srcW > 0 && target.srcH > 0)
+      {
+        memset(c.pixels, 0, THUMB * THUMB * sizeof(uint16_t));
+        jpeg.setUserPointer(&target);
+        jpeg.setPixelType(RGB565_BIG_ENDIAN); // same byte order as the band sprite
+        ok = jpeg.decode(0, 0, scales[divisor]) == 1;
+      }
+      jpeg.close();
+    }
+    coverArchiveUnlock();
+    return ok;
+  }
+
+  bool coverSlotShown(int slot)
+  {
+    for (int i = 0; i < COVER_COUNT; i++)
+    {
+      if (covers[i].slot == slot)
+        return true;
+    }
+    return false;
+  }
+
+  // Next archived cover that isn't on screen, in slot order from a random
+  // start, so all of them come round in turn. -1 if there is none.
+  int pickCoverSlot()
+  {
+    uint32_t filled = coverArchiveFilled; // not SPIFFS.exists(): see coverArchive.h
+    for (int n = 0; n < COVER_ARCHIVE_SLOTS; n++)
+    {
+      int slot = (nextCoverSlot + n) % COVER_ARCHIVE_SLOTS;
+      if (coverSlotShown(slot))
+        continue;
+      if (filled & (1UL << slot))
+      {
+        nextCoverSlot = (slot + 1) % COVER_ARCHIVE_SLOTS;
+        return slot;
+      }
+    }
+    return -1;
+  }
+
+  void spawnCover(Cover &c, bool initial)
+  {
+    c.slot = -1;
+    c.fade = 0;
+    c.age = 0;
+    c.life = 5; // without a cover: look again in a while
+
+    int slot = pickCoverSlot();
+    if (slot < 0)
+      return;
+    if (c.pixels == nullptr)
+    {
+      // Only covers that exist get memory: TLS handshakes need the rest
+      c.pixels = (uint16_t *)malloc(THUMB * THUMB * sizeof(uint16_t));
+      if (c.pixels == nullptr)
+      {
+        Serial.println("Screensaver: no memory for album cover");
+        c.life = 30;
+        return;
+      }
+    }
+    if (!loadCover(c, slot))
+      return;
+    c.slot = slot;
+
+    c.x = randomRange(0, screenW);
+    c.y = randomRange(0, screenH);
+    float heading = randomRange(0, 2 * PI);
+    // Calmer than the triangles, so the art can be made out
+    float r = randomRange(0, 1);
+    float pace = r * r;
+    float speed = 3 + 12 * pace;
+    c.vx = cosf(heading) * speed;
+    c.vy = sinf(heading) * speed;
+    c.angle = randomRange(0, 2 * PI);
+    c.spin = (0.04f + 0.2f * pace + randomRange(0, 0.06f)) * (random(2) ? 1 : -1);
+    c.maxSize = randomRange(60, 88);
+    c.stretch0 = randomRange(0.8f, 1.25f);
+    c.stretch1 = randomRange(0.8f, 1.25f);
+    c.shear0 = randomRange(-0.3f, 0.3f);
+    c.shear1 = randomRange(-0.3f, 0.3f);
+    c.life = randomRange(20, 34);
+    c.age = initial ? randomRange(0, c.life * 0.5f) : 0;
+    static const uint8_t shades[] = {245, 210, 165};
+    c.shade = shades[random(sizeof(shades))];
+  }
+
+  void advanceCovers(float dt)
+  {
+    for (int i = 0; i < COVER_COUNT; i++)
+    {
+      Cover &c = covers[i];
+      c.age += dt;
+      if (c.age >= c.life)
+      {
+        spawnCover(c, false); // frees this slot first, so with few covers it can come back
+      }
+      if (c.slot < 0)
+      {
+        c.fade = 0;
+        continue;
+      }
+
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.angle += c.spin * dt;
+      if ((c.x < 0 && c.vx < 0) || (c.x > screenW && c.vx > 0))
+        c.vx = -c.vx;
+      if ((c.y < 0 && c.vy < 0) || (c.y > screenH && c.vy > 0))
+        c.vy = -c.vy;
+
+      // Same life cycle as the triangles, but never quite as small
+      float t = c.age / c.life;
+      float grow = min(t / 0.85f, 1.0f);
+      grow = 1 - (1 - grow) * (1 - grow);
+      float size = c.maxSize * (0.3f + 0.7f * grow);
+      float fadeIn = min(t / 0.1f, 1.0f);
+      float fadeOut = t > 0.88f ? (1 - t) / 0.12f : 1.0f;
+      c.fade = min(fadeIn, fadeOut);
+      size *= fadeOut;
+
+      // Shape morphs smoothly from the start to the end shape
+      float m = t * t * (3 - 2 * t);
+      float stretch = c.stretch0 + (c.stretch1 - c.stretch0) * m;
+      float shear = c.shear0 + (c.shear1 - c.shear0) * m;
+
+      // Edge vectors: U along the angle, V across it (sheared)
+      float ca = cosf(c.angle);
+      float sa = sinf(c.angle);
+      float uLen = size * stretch;
+      float vLen = size / stretch;
+      c.ux = ca * uLen;
+      c.uy = sa * uLen;
+      c.vx2 = (-sa + shear * ca) * vLen;
+      c.vy2 = (ca + shear * sa) * vLen;
+
+      const float cs[] = {-0.5f, 0.5f, 0.5f, -0.5f};
+      const float ct[] = {-0.5f, -0.5f, 0.5f, 0.5f};
+      c.top = INT16_MAX;
+      c.bottom = INT16_MIN;
+      c.left = INT16_MAX;
+      c.right = INT16_MIN;
+      for (int k = 0; k < 4; k++)
+      {
+        c.fx[k] = c.x + cs[k] * c.ux + ct[k] * c.vx2;
+        c.fy[k] = c.y + cs[k] * c.uy + ct[k] * c.vy2;
+        c.px[k] = (int16_t)lroundf(c.fx[k]);
+        c.py[k] = (int16_t)lroundf(c.fy[k]);
+        c.top = min(c.top, c.py[k]);
+        c.bottom = max(c.bottom, c.py[k]);
+        c.left = min(c.left, c.px[k]);
+        c.right = max(c.right, c.px[k]);
+      }
+      // Room for the anti-aliased outline
+      c.top--;
+      c.bottom++;
+      c.left--;
+      c.right++;
+    }
+  }
+
+  // Range of x (pixel centres) where a + b * x lies in [0, 1); false if none.
+  static bool unitRange(float a, float b, float &xLo, float &xHi)
+  {
+    if (fabsf(b) < 1e-6f)
+      return a >= 0 && a < 1;
+    float x0 = (0 - a) / b;
+    float x1 = (1 - a) / b;
+    xLo = max(xLo, min(x0, x1));
+    xHi = min(xHi, max(x0, x1));
+    return xLo <= xHi;
+  }
+
+  // Maps each cover onto the rows of this band, blended by its fade, then
+  // draws its outline.
+  void drawCovers(int top, int bottom)
+  {
+    for (int i = 0; i < COVER_COUNT; i++)
+    {
+      const Cover &c = covers[i];
+      if (c.slot < 0 || c.fade <= 0 || c.bottom < top || c.top > bottom)
+        continue;
+
+      float det = c.ux * c.vy2 - c.uy * c.vx2;
+      if (fabsf(det) < 1)
+        continue; // too small to see
+      // Screen point P -> cover coordinates s, t in [0, 1):
+      // s = ((P - C) x V) / det + 0.5, t = (U x (P - C)) / det + 0.5
+      float dsdx = c.vy2 / det, dsdy = -c.vx2 / det;
+      float dtdx = -c.uy / det, dtdy = c.ux / det;
+      int alpha = (int)(c.fade * 255.0f);
+
+      int y0 = max((int)c.top, top);
+      int y1 = min((int)c.bottom, bottom);
+      for (int y = y0; y <= y1; y++)
+      {
+        float py = y + 0.5f - c.y;
+        // At pixel centre x + 0.5: s = sA + dsdx * x, t = tA + dtdx * x
+        float sA = (0.5f - c.x) * dsdx + py * dsdy + 0.5f;
+        float tA = (0.5f - c.x) * dtdx + py * dtdy + 0.5f;
+        float xLo = max((float)c.left, 0.0f);
+        float xHi = min((float)c.right, (float)(screenW - 1));
+        if (!unitRange(sA, dsdx, xLo, xHi) || !unitRange(tA, dtdx, xLo, xHi))
+          continue;
+        int xStart = (int)ceilf(xLo);
+        int xEnd = (int)floorf(xHi);
+        if (xEnd < xStart)
+          continue;
+
+        // 16.16 fixed point thumbnail coordinates along the row
+        int32_t u = (int32_t)((sA + dsdx * xStart) * THUMB * 65536.0f);
+        int32_t v = (int32_t)((tA + dtdx * xStart) * THUMB * 65536.0f);
+        int32_t du = (int32_t)(dsdx * THUMB * 65536.0f);
+        int32_t dv = (int32_t)(dtdx * THUMB * 65536.0f);
+        uint16_t *dst = &bandPixels[(y - top) * screenW];
+        for (int x = xStart; x <= xEnd; x++, u += du, v += dv)
+        {
+          int ui = constrain(u >> 16, 0, THUMB - 1);
+          int vi = constrain(v >> 16, 0, THUMB - 1);
+          uint16_t pixel = c.pixels[vi * THUMB + ui];
+          if (alpha >= 255)
+            dst[x] = pixel;
+          else
+            blendPixel(x, y - top, (pixel >> 8) | (pixel << 8), alpha);
+        }
+      }
+
+      // Anti-aliased frame in the triangles' grey also smooths the jagged edges
+      uint16_t color = grey((int)(c.shade * c.fade));
+      for (int k = 0; k < 4; k++)
+      {
+        int n = (k + 1) % 4;
+        drawSmoothLine(c.fx[k], c.fy[k], c.fx[n], c.fy[n], color, top);
+      }
+    }
+  }
+
+  // ---- The web ----
+
+  bool node(int i, Node &n) const
+  {
+    if (i < SHAPE_COUNT)
+    {
+      const Shape &s = shapes[i];
+      n = {s.x, s.y, s.fade, 3, s.fx, s.fy, s.px, s.py};
+      return s.fade > 0;
+    }
+    const Cover &c = covers[i - SHAPE_COUNT];
+    n = {c.x, c.y, c.fade, 4, c.fx, c.fy, c.px, c.py};
+    return c.slot >= 0 && c.fade > 0;
+  }
+
+  static int nearestCorner(const Node &s, float x, float y)
   {
     int best = 0;
     float bestD = 1e9f;
-    for (int k = 0; k < 3; k++)
+    for (int k = 0; k < s.corners; k++)
     {
       float dx = s.px[k] - x;
       float dy = s.py[k] - y;
@@ -277,17 +646,20 @@ private:
     return best;
   }
 
-  // Joins the closest corners of every pair of nearby triangles. Lines get
-  // brighter the closer the triangles are and fade with them.
+  // Joins the closest corners of every pair of nearby triangles and covers.
+  // Lines get brighter the closer the two are and fade with them.
   void buildLinks()
   {
     linkCount = 0;
-    for (int i = 0; i < SHAPE_COUNT; i++)
+    Node a, b;
+    for (int i = 0; i < NODE_COUNT; i++)
     {
-      const Shape &a = shapes[i];
-      for (int j = i + 1; j < SHAPE_COUNT; j++)
+      if (!node(i, a))
+        continue;
+      for (int j = i + 1; j < NODE_COUNT; j++)
       {
-        const Shape &b = shapes[j];
+        if (!node(j, b))
+          continue;
         float dx = a.x - b.x;
         float dy = a.y - b.y;
         float d2 = dx * dx + dy * dy;
@@ -362,6 +734,9 @@ private:
       else
         band.drawTriangle(s.px[0], s.py[0] - top, s.px[1], s.py[1] - top, s.px[2], s.py[2] - top, color);
     }
+
+    // Covers on top, so the art is never hidden
+    drawCovers(top, bottom);
   }
 
   // Blends color into the band pixel at x, row (band coordinates). Works on
@@ -468,9 +843,9 @@ private:
     unsigned long period = millis() - statsSince;
     if (period < 10000)
       return;
-    Serial.printf("Screensaver AA=%d: %.1f fps, frame avg %.1f ms, max %.1f ms, links %d, heap %u\n",
+    Serial.printf("Screensaver AA=%d: %.1f fps, frame avg %.1f ms, max %.1f ms, links %d, heap %u, largest block %u\n",
                   antialias ? 1 : 0, statsFrames * 1000.0f / period, statsTotalUs / 1000.0f / statsFrames,
-                  statsMaxUs / 1000.0f, linkCount, (unsigned)ESP.getFreeHeap());
+                  statsMaxUs / 1000.0f, linkCount, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
     statsSince = millis();
     statsFrames = 0;
     statsTotalUs = 0;
@@ -515,6 +890,14 @@ private:
         continue;
       lo = min(lo, (float)s.left);
       hi = max(hi, (float)s.right);
+    }
+    for (int i = 0; i < COVER_COUNT; i++)
+    {
+      const Cover &c = covers[i];
+      if (c.slot < 0 || c.fade <= 0 || c.bottom < top || c.top > bottom)
+        continue;
+      lo = min(lo, (float)c.left);
+      hi = max(hi, (float)c.right);
     }
     if (hi < lo)
       return false;

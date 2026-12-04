@@ -363,8 +363,7 @@ static bool pollCurrentlyPlaying()
   if (status != 200 && status != 204)
   {
     Serial.print("Spotify polling error: ");
-    Serial.println(status);
-    return false;
+    Serial.println(status);    return false;
   }
 
   spotifyPlaybackResponse.status = status;
@@ -521,8 +520,16 @@ void spotifyPollingTask(void *parameter)
         break;
 
       case CMD_DOWNLOAD_IMAGE:
-        postCommandResult(command, connected && downloadAlbumArt(command.url));
+      {
+        bool ok = connected && downloadAlbumArt(command.url);
+        if (ok)
+        {
+          // Before posting: the main loop renames the file once it has the result
+          coverArchiveOffer(command.url, ALBUM_ART_DOWNLOAD);
+        }
+        postCommandResult(command, ok);
         break;
+      }
 
       default:
       {
@@ -592,6 +599,7 @@ bool startSpotifyPollingTask()
   }
 
   SPIFFS.remove(ALBUM_ART_DOWNLOAD);
+  coverArchiveSetup();
   screensaverIdleSince = millis(); // setup (OAuth, WiFi portal) can take a while
 
   // Pinned to core 0 (with the WiFi/lwIP tasks) so the TLS handshake of every

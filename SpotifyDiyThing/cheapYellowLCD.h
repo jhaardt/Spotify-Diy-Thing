@@ -53,9 +53,6 @@ TFT_eSprite bodyScrollSprite = TFT_eSprite(&tft);  // allocated only while scrol
 
 uint16_t iconBuffer[UI_ICON_SIZE * UI_ICON_SIZE];
 
-#include "screensaver.h"
-Screensaver screensaver(tft);
-
 static inline uint16_t swap565(uint16_t color)
 {
   return (color >> 8) | (color << 8);
@@ -132,6 +129,9 @@ int32_t mySeek(JPEGFILE *handle, int32_t position)
     return 0;
   return myfile.seek(position);
 }
+
+#include "screensaver.h" // decodes album covers with jpeg and the file callbacks above
+Screensaver screensaver(tft);
 
 class CheapYellowDisplay : public SpotifyDisplay
 {

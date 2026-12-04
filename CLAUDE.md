@@ -15,7 +15,10 @@ SpotifyDiyThing/              PlatformIO src_dir and Arduino sketch folder
   spotifyLogic.h              Spotify client, FreeRTOS background task, queues, progress bar, album-art pipeline
   cheapYellowLCD.h            CheapYellowDisplay: TFT_eSPI drawing, JPEG decode, touch zones, text scrolling
   matrixDisplay.h             MatrixDisplay: HUB75 DMA panel drawing and JPEG decode
-  screensaver.h               CYD pause screensaver (drifting triangles + web), drawn in sprite bands
+  screensaver.h               CYD pause screensaver (drifting triangles, 3 album covers + web), drawn in sprite bands
+  coverArchive.h              Ring buffer of 24 album covers on SPIFFS (/ss0..23.jpg) for the screensaver;
+                              written by the polling task after downloads: every new album until full,
+                              then every 5th replaces the oldest
   touchScreen.h               Touch zone hit-testing for the CYD (prev / play-pause / next / text)
   yieldingClient.h            Client wrapper that sleeps instead of busy-waiting on network reads
   CYD28_TouchscreenR.{h,cpp}  Bit-banged XPT2046 driver for the CYD (third-party, MIT)
