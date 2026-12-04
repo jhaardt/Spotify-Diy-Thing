@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-ESP32 firmware that shows the currently playing Spotify track (album art, title, artist, progress) and offers touch playback controls. Fork of `witnessmenow/Spotify-Diy-Thing`. The only supported target is the `cyd` env: the "Cheap Yellow Display" (ESP32-2432S028R, 320x240 ILI9341 + XPT2046 touch, one USB port).
+Spotify DIY Thing Vibed: ESP32 firmware that shows the currently playing Spotify track (album art, title, artist, progress) and offers touch playback controls. Fork of `witnessmenow/Spotify-Diy-Thing`. The only supported target is the `cyd` env: the "Cheap Yellow Display" (ESP32-2432S028R, 320x240 ILI9341 + XPT2046 touch, one USB port).
 
 **Only `cyd` matters.** The `cyd2usb` and `trinity` (HUB75 matrix) envs were removed from `platformio.ini`, the webflash workflow and the flasher page on purpose. Don't re-add them, and don't spend effort keeping `matrixDisplay.h` or other `MATRIX_DISPLAY` code compiling; it is left over from upstream and is no longer built.
 

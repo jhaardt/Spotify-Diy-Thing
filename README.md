@@ -1,6 +1,6 @@
 <div align="center">
 
-# SPOTIFY DIY THING
+# SPOTIFY DIY THING VIBED
 
 **What's playing on Spotify, on a cheap ESP32 touch screen.**<br>
 Album art · title · artist · progress · touch controls · a screensaver while paused.
@@ -9,7 +9,7 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 | :---: | :---: |
 | ![Player screen with album art, progress bar and track info](images/player.jpg) | ![Pause screensaver with drifting triangles and album covers](images/screensaver.jpg) |
 
-**[▶ Install from your browser](https://www.haardt.design/Spotify-Diy-Thing/)** &nbsp;·&nbsp; Chrome or Edge on desktop
+**[▶ Install from your browser](https://www.haardt.design/Spotify-Diy-Thing-Vibed/)** &nbsp;·&nbsp; Chrome or Edge on desktop
 
 </div>
 
@@ -111,7 +111,7 @@ Four steps, done once.
 
 **Easiest: the web flasher.**
 
-1. Plug in the CYD and open the **[web flasher](https://www.haardt.design/Spotify-Diy-Thing/)** in Chrome or Edge on a desktop.
+1. Plug in the CYD and open the **[web flasher](https://www.haardt.design/Spotify-Diy-Thing-Vibed/)** in Chrome or Edge on a desktop.
 2. Close anything else using the port (e.g. a serial monitor).
 3. Click **Connect**, pick the port, click **Install**. Choose *erase* if the board ran other firmware before.
 
@@ -173,8 +173,8 @@ Save. The device restarts.
 Use [PlatformIO](https://platformio.org/) (VS Code extension or CLI). There is one environment, `cyd`.
 
 ```sh
-git clone https://github.com/jhaardt/Spotify-Diy-Thing.git
-cd Spotify-Diy-Thing
+git clone https://github.com/jhaardt/Spotify-Diy-Thing-Vibed.git
+cd Spotify-Diy-Thing-Vibed
 
 # once: self-signed certificate for the login callback (needs OpenSSL;
 # Git for Windows' OpenSSL is found automatically)
