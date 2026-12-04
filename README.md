@@ -150,16 +150,16 @@ Save. The device restarts.
 ## ■ Using it
 
 ```
-┌──────────┬──────────────────┬──────────┐
-│          │                  │          │
-│    ◀◀    │   ALBUM COVER    │    ▶▶    │
-│ previous │   play / pause   │   next   │
-│          │                  │          │
-├──────────┴──────────────────┴──────────┤
-│ ████████████░░░░░░  1:23 / 3:45        │  progress (no tap)
-├────────────────────────────────────────┤
-│ Title · Artist · Album                 │  tap: scroll long lines
-└────────────────────────────────────────┘
++----------+------------------+----------+
+|          |                  |          |
+|   |<<    |   ALBUM COVER    |    >>|   |
+| previous |   play / pause   |   next   |
+|          |                  |          |
++----------+------------------+----------+
+| ==========------   1:23 / 3:45         |  progress (no tap)
++----------------------------------------+
+| Title - Artist - Album                 |  tap: scroll long lines
++----------------------------------------+
 ```
 
 - **Paused?** A round play button sits on the cover.
