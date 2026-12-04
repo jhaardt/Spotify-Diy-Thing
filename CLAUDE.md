@@ -17,6 +17,7 @@ SpotifyDiyThing/              PlatformIO src_dir and Arduino sketch folder
   matrixDisplay.h             MatrixDisplay: HUB75 DMA panel drawing and JPEG decode
   screensaver.h               CYD pause screensaver (drifting triangles + web), drawn in sprite bands
   touchScreen.h               Touch zone hit-testing for the CYD (prev / play-pause / next / text)
+  yieldingClient.h            Client wrapper that sleeps instead of busy-waiting on network reads
   CYD28_TouchscreenR.{h,cpp}  Bit-banged XPT2046 driver for the CYD (third-party, MIT)
   refreshToken.h              OAuth "refresh token mode": HTTP setup page on :80, HTTPS callback on :443 via esp_tls
   tlsCredentials.h            GENERATED, gitignored. Self-signed cert + private key for the callback
@@ -69,7 +70,8 @@ Include order matters because the headers share globals (`spotify`, `client`, `r
 
 `spotifyLogic.h` is the core. Read its header comment before changing anything there.
 
-- **Background FreeRTOS task** (`spotifyPollingTask`, 12 KB stack, priority 1) owns all network I/O: polling `getCurrentlyPlaying` every 5 s (2 s after the first error, then 10 s), play/pause/next/previous, album-art downloads to `/album_dl.jpg`, and forced WiFi reconnects after 30 s offline.
+- **Background FreeRTOS task** (`spotifyPollingTask`, 12 KB stack, priority 1, pinned to core 0 next to WiFi; `loop()` runs on core 1) owns all network I/O: polling `getCurrentlyPlaying` every 2 s (2 s after the first error, then 10 s), play/pause/next/previous, album-art downloads to `/album_dl.jpg`, and forced WiFi reconnects after 30 s offline.
+  SpotifyArduino talks through `YieldingClient` (`yieldingClient.h`), which sleeps 1 ms whenever no data is ready. The library otherwise busy-waits for replies, which starved IDLE0 (task watchdog reset) on core 0 and stalled `loop()` on core 1. Don't hand the raw `WiFiClientSecure` to the library.
 - **Main loop** (`loop()`, ~15 ms cadence) never touches the network. It handles touch, drains result queues, updates the screen, and redraws the progress bar every 200 ms from a local clock.
 
 Communication:

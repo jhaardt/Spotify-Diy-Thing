@@ -67,6 +67,9 @@
 
 WiFiClientSecure client;
 
+#include "yieldingClient.h"
+YieldingClient spotifyNet(client); // what SpotifyArduino talks through (see yieldingClient.h)
+
 //------- Replace the following! ------
 
 // Country code, including this is advisable

@@ -22,7 +22,7 @@
 
 SpotifyDisplay *sp_Display;
 
-SpotifyArduino spotify(client, NULL, NULL);
+SpotifyArduino spotify(spotifyNet, NULL, NULL);
 
 #define ALBUM_ART_URL_LENGTH 200
 
@@ -110,9 +110,10 @@ char lastImageAttemptUrl[ALBUM_ART_URL_LENGTH] = "";
 
 char lastTrackUri[200];
 
-unsigned long delayBetweenRequests = 5000;        // Time between polls (5 seconds)
-unsigned long delayBetweenRequestsIdle = 8000;    // ... while the screensaver is on (each poll briefly stalls its animation;
-                                                  // also how long music started elsewhere takes to wake it)
+unsigned long delayBetweenRequests = 2000;        // Time between polls (2 seconds)
+unsigned long delayBetweenRequestsIdle = 2000;    // ... while the screensaver is on: short, because it is how long music
+                                                  // started elsewhere takes to wake it (polls run on core 0, so they no
+                                                  // longer stall the animation)
 volatile bool slowPolling = false;                // set by the main loop, read by the polling task
 unsigned long delayAfterFirstError = 2000;        // Quick retry after a single failed poll
 unsigned long delayBetweenErrorRetries = 10000;   // Backoff when errors keep happening
@@ -265,6 +266,7 @@ void skipSpotifyTrack(bool next)
 void spotifySetup(SpotifyDisplay *theDisplay, const char *clientId, const char *clientSecret)
 {
   sp_Display = theDisplay;
+  client.setTimeout(SPOTIFY_TIMEOUT); // the library's own call only reaches the wrapper
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
   client.useBuiltinCACertBundle();
 #else
@@ -358,7 +360,6 @@ static bool pollCurrentlyPlaying()
   {
     Serial.print("Spotify polling error: ");
     Serial.println(status);
-    Serial.printf("  (TEMP) heap=%u maxBlock=%u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     return false;
   }
 
@@ -548,9 +549,10 @@ bool startSpotifyPollingTask()
   SPIFFS.remove(ALBUM_ART_DOWNLOAD);
   screensaverIdleSince = millis(); // setup (OAuth, WiFi portal) can take a while
 
-  // Unpinned, priority 1. Pinning to core 0 (at priority 1 or 0) made the
-  // board reset on hardware, so the Spotify poll still briefly stalls loop().
-  BaseType_t taskCreated = xTaskCreate(spotifyPollingTask, "spotify-poll", 12288, NULL, 1, &spotifyPollingTaskHandle);
+  // Pinned to core 0 (with the WiFi/lwIP tasks) so the TLS handshake of every
+  // request never competes with loop() and the screensaver on core 1.
+  BaseType_t taskCreated = xTaskCreatePinnedToCore(spotifyPollingTask, "spotify-poll", 12288, NULL, 1,
+                                                   &spotifyPollingTaskHandle, 0);
   if (taskCreated != pdPASS)
   {
     Serial.println("Failed to create Spotify polling task");
@@ -685,12 +687,6 @@ static void handleCommandResult(const SpotifyCommandResult &result)
 
 void displayPlaybackSnapshot(const PlaybackSnapshot &snapshot)
 {
-  if (sp_Display->isScreensaverActive()) // TEMP: diagnosing wake-on-play
-  {
-    Serial.printf("[saver] poll ok: status=%d playing=%d gen=%u/%u heap=%u maxBlock=%u\n", snapshot.status,
-                  snapshot.isPlaying, snapshot.generation, issuedCommandGeneration, ESP.getFreeHeap(),
-                  ESP.getMaxAllocHeap());
-  }
   // Started before our latest command was sent to Spotify: outdated
   if (snapshot.generation != issuedCommandGeneration)
   {
