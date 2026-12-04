@@ -3,6 +3,14 @@
 
 #include <TFT_eSPI.h>
 #include <math.h>
+#include <utility>
+
+#ifndef SCREENSAVER_STATS
+#define SCREENSAVER_STATS 0 // 1: log fps / frame time to Serial
+#endif
+#ifndef SCREENSAVER_BENCHMARK
+#define SCREENSAVER_BENCHMARK 0 // 1 (with STATS): toggle anti-aliasing every 10 s
+#endif
 
 // ----------------------------------------------------------------------------
 // Pause screensaver (CYD)
@@ -17,6 +25,11 @@
 // flicker and no need for a 150 KB full-screen buffer. A full-screen push
 // takes ~31 ms (the panel's SPI runs at 40 MHz), so each band only sends the
 // columns that have content now or had it last frame; empty areas are skipped.
+//
+// Edges are anti-aliased: links and triangle edges are drawn as Xiaolin Wu
+// lines at sub-pixel positions, blended into what is already in the band.
+// They are clipped to the band rows, so each line is rasterised only once per
+// frame in total (TFT_eSPI's drawWedgeLine rescans the whole line per band).
 //
 // Don't add SPI DMA here: it gained only ~3 fps, made the stalls during
 // Spotify polls longer and coincided with spontaneous resets on hardware.
@@ -84,10 +97,18 @@ public:
     // After a hitch (e.g. a slow frame) carry on from where the shapes were
     // instead of jumping ahead: a short hold is far less visible than a skip.
     float dt = min(elapsed, MAX_FRAME_STEP_MS) / 1000.0f;
+#if SCREENSAVER_STATS
+    unsigned long frameStart = micros();
+#endif
     advance(dt);
     buildLinks();
     render();
+#if SCREENSAVER_STATS
+    logFrame(micros() - frameStart);
+#endif
   }
+
+  bool antialias = true;
 
 private:
   static const int SHAPE_COUNT = 14;
@@ -111,12 +132,14 @@ private:
 
     // Derived each frame
     float fade; // 0..1 brightness envelope
-    int16_t px[3], py[3];
+    float fx[3], fy[3]; // corners, sub-pixel
+    int16_t px[3], py[3]; // corners, rounded
     int16_t top, bottom, left, right;
   };
 
   struct Link
   {
+    float fx0, fy0, fx1, fy1;
     int16_t x0, y0, x1, y1;
     int16_t top, bottom;
     uint16_t color;
@@ -221,13 +244,18 @@ private:
       {
         float a = s.angle + s.cornerAngle[k];
         float r = size * s.cornerRadius[k];
-        s.px[k] = (int16_t)lroundf(s.x + r * cosf(a));
-        s.py[k] = (int16_t)lroundf(s.y + r * sinf(a));
+        s.fx[k] = s.x + r * cosf(a);
+        s.fy[k] = s.y + r * sinf(a);
+        s.px[k] = (int16_t)lroundf(s.fx[k]);
+        s.py[k] = (int16_t)lroundf(s.fy[k]);
         s.top = min(s.top, s.py[k]);
         s.bottom = max(s.bottom, s.py[k]);
         s.left = min(s.left, s.px[k]);
         s.right = max(s.right, s.px[k]);
       }
+      // Anti-aliased edges reach one pixel past the rounded corners
+      s.top--;
+      s.bottom++;
     }
   }
 
@@ -278,12 +306,16 @@ private:
         int ca = nearestCorner(a, b.x, b.y);
         int cb = nearestCorner(b, a.x, a.y);
         Link &l = links[linkCount++];
+        l.fx0 = a.fx[ca];
+        l.fy0 = a.fy[ca];
+        l.fx1 = b.fx[cb];
+        l.fy1 = b.fy[cb];
         l.x0 = a.px[ca];
         l.y0 = a.py[ca];
         l.x1 = b.px[cb];
         l.y1 = b.py[cb];
-        l.top = min(l.y0, l.y1);
-        l.bottom = max(l.y0, l.y1);
+        l.top = min(l.y0, l.y1) - 1;
+        l.bottom = max(l.y0, l.y1) + 1;
         l.color = grey(level);
       }
     }
@@ -293,6 +325,7 @@ private:
   {
     int bottom = top + bandHeight - 1;
     band.fillSprite(TFT_BLACK);
+    bandPixels = (uint16_t *)band.getPointer();
 
     // Web behind the triangles
     for (int i = 0; i < linkCount; i++)
@@ -300,7 +333,10 @@ private:
       const Link &l = links[i];
       if (l.bottom < top || l.top > bottom)
         continue;
-      band.drawLine(l.x0, l.y0 - top, l.x1, l.y1 - top, l.color);
+      if (antialias)
+        drawSmoothLine(l.fx0, l.fy0, l.fx1, l.fy1, l.color, top);
+      else
+        band.drawLine(l.x0, l.y0 - top, l.x1, l.y1 - top, l.color);
     }
 
     for (int i = 0; i < SHAPE_COUNT; i++)
@@ -310,12 +346,140 @@ private:
         continue;
 
       uint16_t color = grey((int)(s.shade * s.fade));
-      if (s.filled)
+      if (antialias)
+      {
+        // Filled: solid interior, then the smooth edges over its border
+        if (s.filled)
+          band.fillTriangle(s.px[0], s.py[0] - top, s.px[1], s.py[1] - top, s.px[2], s.py[2] - top, color);
+        for (int k = 0; k < 3; k++)
+        {
+          int n = (k + 1) % 3;
+          drawSmoothLine(s.fx[k], s.fy[k], s.fx[n], s.fy[n], color, top);
+        }
+      }
+      else if (s.filled)
         band.fillTriangle(s.px[0], s.py[0] - top, s.px[1], s.py[1] - top, s.px[2], s.py[2] - top, color);
       else
         band.drawTriangle(s.px[0], s.py[0] - top, s.px[1], s.py[1] - top, s.px[2], s.py[2] - top, color);
     }
   }
+
+  // Blends color into the band pixel at x, row (band coordinates). Works on
+  // the sprite buffer directly: readPixel/drawPixel per pixel cost ~8 ms a
+  // frame. 16-bit sprites store colours byte-swapped.
+  uint16_t *bandPixels = nullptr;
+
+  inline void blendPixel(int x, int row, uint16_t color, int alpha)
+  {
+    if (alpha <= 0 || x < 0 || x >= screenW || row < 0 || row >= bandHeight)
+      return;
+    uint16_t &pixel = bandPixels[row * screenW + x];
+    if (alpha < 255)
+    {
+      uint16_t bg = (pixel >> 8) | (pixel << 8);
+      // Per channel: bg + (fg - bg) * alpha, alpha scaled to 0..32
+      int a = (alpha + 4) >> 3;
+      int r = ((bg >> 11) * (32 - a) + (color >> 11) * a) >> 5;
+      int g = (((bg >> 5) & 0x3F) * (32 - a) + ((color >> 5) & 0x3F) * a) >> 5;
+      int b = ((bg & 0x1F) * (32 - a) + (color & 0x1F) * a) >> 5;
+      color = (r << 11) | (g << 5) | b;
+    }
+    pixel = (color >> 8) | (color << 8);
+  }
+
+  // Xiaolin Wu line in screen coordinates, only the rows of the band at top.
+  // Each step along the major axis lights the two pixels straddling the line,
+  // weighted by how close the line passes to each.
+  void drawSmoothLine(float x0, float y0, float x1, float y1, uint16_t color, int top)
+  {
+    int bandBottom = top + bandHeight - 1;
+    float dx = x1 - x0;
+    float dy = y1 - y0;
+    if (fabsf(dy) > fabsf(dx))
+    {
+      if (y0 > y1)
+      {
+        std::swap(x0, x1);
+        std::swap(y0, y1);
+      }
+      float gradient = dx / dy;
+      int yStart = max((int)lroundf(y0), top);
+      int yEnd = min((int)lroundf(y1), bandBottom);
+      for (int y = yStart; y <= yEnd; y++)
+      {
+        float x = x0 + (y - y0) * gradient;
+        int xi = (int)floorf(x);
+        int a = (int)((x - xi) * 255.0f);
+        blendPixel(xi, y - top, color, 255 - a);
+        blendPixel(xi + 1, y - top, color, a);
+      }
+      return;
+    }
+
+    if (fabsf(dx) < 0.01f)
+      return; // a point
+    if (x0 > x1)
+    {
+      std::swap(x0, x1);
+      std::swap(y0, y1);
+    }
+    float gradient = dy / dx;
+    int xStart = max((int)lroundf(x0), 0);
+    int xEnd = min((int)lroundf(x1), screenW - 1);
+    if (fabsf(gradient) > 0.0001f)
+    {
+      // Only the columns where the line is within the band rows
+      float xa = x0 + (top - 1 - y0) / gradient;
+      float xb = x0 + (bandBottom + 1 - y0) / gradient;
+      if (xa > xb)
+        std::swap(xa, xb);
+      xStart = max(xStart, (int)floorf(xa));
+      xEnd = min(xEnd, (int)ceilf(xb));
+    }
+    else if (y0 < top - 1 || y0 > bandBottom + 1)
+    {
+      return;
+    }
+    for (int x = xStart; x <= xEnd; x++)
+    {
+      float y = y0 + (x - x0) * gradient;
+      int yi = (int)floorf(y);
+      int a = (int)((y - yi) * 255.0f);
+      blendPixel(x, yi - top, color, 255 - a);
+      blendPixel(x, yi + 1 - top, color, a);
+    }
+  }
+
+#if SCREENSAVER_STATS
+  // Serial log of frame cost every few seconds. In benchmark mode anti-aliasing
+  // is toggled every period so both can be compared on the same scene.
+  unsigned long statsSince = 0;
+  unsigned long statsFrames = 0;
+  unsigned long statsTotalUs = 0;
+  unsigned long statsMaxUs = 0;
+
+  void logFrame(unsigned long us)
+  {
+    if (statsSince == 0)
+      statsSince = millis();
+    statsFrames++;
+    statsTotalUs += us;
+    statsMaxUs = max(statsMaxUs, us);
+    unsigned long period = millis() - statsSince;
+    if (period < 10000)
+      return;
+    Serial.printf("Screensaver AA=%d: %.1f fps, frame avg %.1f ms, max %.1f ms, links %d, heap %u\n",
+                  antialias ? 1 : 0, statsFrames * 1000.0f / period, statsTotalUs / 1000.0f / statsFrames,
+                  statsMaxUs / 1000.0f, linkCount, (unsigned)ESP.getFreeHeap());
+    statsSince = millis();
+    statsFrames = 0;
+    statsTotalUs = 0;
+    statsMaxUs = 0;
+#if SCREENSAVER_BENCHMARK
+    antialias = !antialias;
+#endif
+  }
+#endif
 
   // Horizontal extent of everything drawn in rows top..bottom this frame.
   // Returns false if the band is empty. Links are clipped to the band so a

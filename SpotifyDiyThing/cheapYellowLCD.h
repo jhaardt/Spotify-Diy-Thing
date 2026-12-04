@@ -38,6 +38,7 @@ const int UI_BUTTON_RIGHT_X = 280;
 const int UI_BAR_X = 20;
 const int UI_BAR_Y = 156;
 const int UI_BAR_H = 16;
+const int BAR_SUBPIXELS = 16; // progress bar fill end resolution: 1/16 pixel, anti-aliased
 
 // -------------------------------
 // Putting this stuff outside the class because
@@ -173,18 +174,21 @@ public:
 
     int barWidth = screenWidth - 2 * UI_BAR_X;
     long clampedProgress = constrain(progress, 0L, duration);
-    int barXWidth = (int)(((int64_t)clampedProgress * barWidth) / duration);
+    int barPosSub = (int)(((int64_t)clampedProgress * barWidth * BAR_SUBPIXELS) / duration);
+    int barXWidth = barPosSub / BAR_SUBPIXELS;
     long progressSeconds = clampedProgress / 1000;
     long durationSeconds = duration / 1000;
 
-    if (barXWidth == lastBarXWidth && progressSeconds == lastProgressSeconds && durationSeconds == lastDurationSeconds)
+    if (lastBarXWidth >= 0 && barPosSub == lastBarPosSub && progressSeconds == lastProgressSeconds &&
+        durationSeconds == lastDurationSeconds)
     {
       return;
     }
 
-    if (drawProgressWithTime(barXWidth, barWidth, progressSeconds, durationSeconds))
+    if (drawProgressWithTime(barPosSub, barWidth, progressSeconds, durationSeconds))
     {
       lastBarXWidth = barXWidth;
+      lastBarPosSub = barPosSub;
       lastProgressSeconds = progressSeconds;
       lastDurationSeconds = durationSeconds;
       return;
@@ -495,7 +499,8 @@ private:
 
   unsigned long touchScreenCoolDownInterval = 200; // How long after a touch press do we accept another (0.2 seconds)
   unsigned long touchScreenCoolDownTime = 0;       // time when cool down has expired
-  int lastBarXWidth = -1;
+  int lastBarXWidth = -1; // -1: bar must be redrawn
+  int lastBarPosSub = -1; // fill end in 1/BAR_SUBPIXELS pixels (sprite path)
   long lastProgressSeconds = -1;
   long lastDurationSeconds = -1;
 
@@ -573,7 +578,7 @@ private:
   // Draws the bar plus "elapsed / total" centred on it into an off-screen
   // buffer and pushes it in one go (no flicker). The text is anti-aliased
   // against the red fill and the grey track separately.
-  bool drawProgressWithTime(int barXWidth, int barWidth, long progressSeconds, long durationSeconds)
+  bool drawProgressWithTime(int barPosSub, int barWidth, long progressSeconds, long durationSeconds)
   {
     if (!progressSprite.created())
     {
@@ -591,16 +596,50 @@ private:
     formatTime(durationSeconds, total, sizeof(total));
     snprintf(label, sizeof(label), "%s / %s", elapsed, total);
 
-    // Pill-shaped bar: the filled part is the same pill clipped at barXWidth
+    // The fill ends at a fractional pixel: barXWidth full columns, then one
+    // column (edgeX) that is partly filled and gets blended (anti-aliased).
+    int barXWidth = barPosSub / BAR_SUBPIXELS;
+    int edgeCoverage = barPosSub % BAR_SUBPIXELS;
+    int edgeX = barXWidth;
+    bool partialEdge = edgeCoverage > 0 && edgeX < barWidth;
+
+    // Pill-shaped bar: the filled part is the same pill clipped at the edge
     const int radius = UI_BAR_H / 2;
     progressSprite.fillSprite(UI_INK);
     progressSprite.fillSmoothRoundRect(0, 0, barWidth, UI_BAR_H, radius, UI_TRACK, UI_INK);
-    if (barXWidth > 0)
+
+    uint16_t edgeTrack[UI_BAR_H];
+    if (partialEdge)
     {
-      progressSprite.setViewport(0, 0, barXWidth, UI_BAR_H, false);
+      for (int y = 0; y < UI_BAR_H; y++)
+      {
+        edgeTrack[y] = progressSprite.readPixel(edgeX, y);
+      }
+    }
+
+    int fillWidth = barXWidth + (partialEdge ? 1 : 0);
+    if (fillWidth > 0)
+    {
+      progressSprite.setViewport(0, 0, fillWidth, UI_BAR_H, false);
       progressSprite.fillSmoothRoundRect(0, 0, barWidth, UI_BAR_H, radius, UI_PAPER, UI_INK);
       progressSprite.resetViewport();
     }
+
+    if (partialEdge)
+    {
+      // Mix the filled and the empty version of each pixel in the edge column
+      // (also correct on the rounded ends, which are already smoothed)
+      uint8_t alpha = (uint8_t)((edgeCoverage * 255) / BAR_SUBPIXELS);
+      for (int y = 0; y < UI_BAR_H; y++)
+      {
+        uint16_t filled = progressSprite.readPixel(edgeX, y);
+        progressSprite.drawPixel(edgeX, y, progressSprite.alphaBlend(alpha, filled, edgeTrack[y]));
+      }
+    }
+
+    // The label switches colour where the fill (mostly) ends
+    barXWidth += edgeCoverage * 2 >= BAR_SUBPIXELS ? 1 : 0;
+    barXWidth = min(barXWidth, barWidth);
 
     progressSprite.setTextDatum(TC_DATUM);
     int textX = barWidth / 2;

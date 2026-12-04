@@ -6,6 +6,7 @@ Import("env")
 #   is regularly cut off at the default 2 s (ArduinoJson "IncompleteInput")
 # - accepts any 2xx status for player commands (Spotify does not always
 #   answer play/pause/next/previous with 204)
+# - sends transferPlayback's "play" flag as a JSON boolean
 
 import os
 import re
@@ -62,11 +63,21 @@ def patch_header(source):
     return source
 
 
+TRANSFER_BODY_STRING = r'"{\"device_ids\":[\"%s\"],\"play\":\"%s\"}"'
+TRANSFER_BODY_BOOL = r'"{\"device_ids\":[\"%s\"],\"play\":%s}"'
+
+
 def patch_source(source):
-    return source.replace(
+    source = source.replace(
         "return statusCode == 204;",
         "return statusCode >= 200 && statusCode < 300;",
     )
+    # transferPlayback sends "play" as a JSON string; the Web API wants a
+    # boolean. Used to resume on a device Spotify no longer considers active.
+    source = source.replace(TRANSFER_BODY_STRING, TRANSFER_BODY_BOOL)
+    if TRANSFER_BODY_BOOL not in source:
+        raise RuntimeError("Unexpected SpotifyArduino source; transferPlayback body not found")
+    return source
 
 
 patch_file(library_header, patch_header)

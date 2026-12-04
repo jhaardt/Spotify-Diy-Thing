@@ -123,10 +123,14 @@ unsigned long wifiReconnectInterval = 30000;      // How long to wait before for
 const unsigned long imageRetryMinDelay = 2000;
 const unsigned long imageRetryMaxDelay = 30000;
 
-const unsigned long screensaverDelay = 6UL * 60UL * 1000UL; // Paused this long (no touch) -> screensaver
+#ifndef SCREENSAVER_DELAY_MS
+#define SCREENSAVER_DELAY_MS (6UL * 60UL * 1000UL) // build flag override for testing
+#endif
+const unsigned long screensaverDelay = SCREENSAVER_DELAY_MS; // Paused this long (no touch) -> screensaver
 unsigned long screensaverIdleSince = 0;                      // last time playing or touched (main loop only)
 
-unsigned long delayBetweenProgressUpdates = 200; // Progress bar refresh interval (0.2 seconds)
+unsigned long delayBetweenProgressUpdates = 50;  // Progress bar refresh interval; the bar is drawn with sub-pixel
+                                                 // precision and only redrawn when it actually moved
 unsigned long progressDueTime = 0;               // time when the next progress redraw is due
 bool wasIdleLogged = false;
 
@@ -368,6 +372,47 @@ static bool pollCurrentlyPlaying()
   return true;
 }
 
+// Device chosen by pickResumeDevice (polling task only)
+char resumeDeviceId[64];
+bool resumeDeviceIsActive;
+
+static bool pickResumeDevice(SpotifyDevice device, int index, int numDevices)
+{
+  if (device.id == NULL || device.isRestricted)
+  {
+    return true; // can't be controlled through the API, keep looking
+  }
+
+  // Take the active device if there is one, otherwise the first usable one
+  if (resumeDeviceId[0] == '\0' || (device.isActive && !resumeDeviceIsActive))
+  {
+    copySpotifyText(resumeDeviceId, sizeof(resumeDeviceId), device.id);
+    resumeDeviceIsActive = device.isActive;
+  }
+  return !device.isActive;
+}
+
+// After a long pause (e.g. paused on the PC), Spotify drops the "active
+// device": currently-playing returns 204 and a plain play() fails with 404
+// "No active device". The PC app is still listed under /me/player/devices,
+// so transfer playback there with play=true. (Not play(deviceId): the library
+// builds "?device_id=<40 chars>" in a 50-byte buffer.) Caller holds the lock.
+static bool resumeOnAvailableDevice()
+{
+  resumeDeviceId[0] = '\0';
+  resumeDeviceIsActive = false;
+  int status = spotify.getDevices(pickResumeDevice);
+  if (status != 200 || resumeDeviceId[0] == '\0')
+  {
+    Serial.print("No Spotify device to resume on, status ");
+    Serial.println(status);
+    return false;
+  }
+
+  Serial.println("Play failed, resuming on an available device");
+  return spotify.transferPlayback(resumeDeviceId, true);
+}
+
 static bool executePlaybackCommand(SpotifyCommandType type)
 {
   if (!lockSpotifyClient())
@@ -380,7 +425,7 @@ static bool executePlaybackCommand(SpotifyCommandType type)
   switch (type)
   {
   case CMD_PLAY:
-    ok = spotify.play();
+    ok = spotify.play() || resumeOnAvailableDevice();
     break;
   case CMD_PAUSE:
     ok = spotify.pause();
