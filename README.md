@@ -80,11 +80,19 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 **One board: the "Cheap Yellow Display" (CYD).**
 ESP32-2432S028R · 320×240 touch LCD · the version with **one** USB port.
 
-| Where to buy | |
+AliExpress is usually cheaper, Amazon delivers faster. Prices change, so compare.
+
+| AliExpress* | |
 | --- | --- |
-| [AliExpress](https://s.click.aliexpress.com/e/_c31Pra9x) | affiliate link* · cheapest, slower shipping |
-| [Amazon.de](https://www.amazon.de/dp/B0CXHPP7DM?tag=dmxfaders-21) | affiliate link* · faster delivery |
-| [Makerfabs](https://www.makerfabs.com/sunton-esp32-2-8-inch-tft-with-touch.html) | |
+| [CTMYJLX store](https://s.click.aliexpress.com/e/_c4UwKM8Z) | with or without case |
+| [Guition factory store](https://s.click.aliexpress.com/e/_c41AAnFL) | the manufacturer |
+| [IoT Hub store](https://s.click.aliexpress.com/e/_c3NKfNTL) | with acrylic case |
+
+| Amazon.de* | |
+| --- | --- |
+| [Dealikee](https://www.amazon.de/dp/B0FF4DY7MN?tag=dmxfaders-21) | pack of 2 |
+| [ESP32-2432S028R display](https://www.amazon.de/dp/B0FYLL3QY7?tag=dmxfaders-21) | single board |
+| [Stemedu](https://www.amazon.de/dp/B0CXHPP7DM?tag=dmxfaders-21) | single board |
 
 Check the listing before you buy: some shops also sell a version with two USB ports (USB-C and micro-USB), which this firmware doesn't support.
 
