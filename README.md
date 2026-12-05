@@ -82,12 +82,13 @@ ESP32-2432S028R · 320×240 touch LCD · the version with **one** USB port.
 
 | Where to buy | |
 | --- | --- |
-| [AliExpress](https://s.click.aliexpress.com/e/_DkSpIjB) | affiliate link* |
-| [AliExpress](https://s.click.aliexpress.com/e/_DkcmuCh) | affiliate link* |
-| [AliExpress](https://www.aliexpress.com/item/1005004502250619.htm) | |
+| [AliExpress](https://s.click.aliexpress.com/e/_c31Pra9x) | affiliate link* · cheapest, slower shipping |
+| [Amazon.de](https://www.amazon.de/dp/B0CXHPP7DM?tag=dmxfaders-21) | affiliate link* · faster delivery |
 | [Makerfabs](https://www.makerfabs.com/sunton-esp32-2-8-inch-tft-with-touch.html) | |
 
-<sub>* Affiliate links from the original project.</sub>
+Check the listing before you buy: some shops also sell a version with two USB ports (USB-C and micro-USB), which this firmware doesn't support.
+
+<sub>* Affiliate links: if you buy through them I get a small commission, at no extra cost to you. As an Amazon Associate I earn from qualifying purchases.</sub>
 
 ### Enclosure
 
