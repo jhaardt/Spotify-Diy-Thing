@@ -93,8 +93,10 @@ AliExpress is usually cheaper, Amazon delivers faster. Prices change, so compare
 | [Dealikee](https://www.amazon.de/dp/B0FF4DY7MN?tag=dmxfaders-21) | pack of 2 |
 | [ESP32-2432S028R display](https://www.amazon.de/dp/B0FYLL3QY7?tag=dmxfaders-21) | single board |
 | [Stemedu](https://www.amazon.de/dp/B0CXHPP7DM?tag=dmxfaders-21) | single board |
+| [Fastsaw](https://www.amazon.de/dp/B0G1N16Q16?tag=dmxfaders-21) | **USB-C version** (one USB-C port, ILI9341) |
+| [Lifegogo](https://www.amazon.de/dp/B0HF7H8G68?tag=dmxfaders-21) | **USB-C version** (one USB-C port, ILI9341) |
 
-Check the listing before you buy: some shops also sell a version with two USB ports (USB-C and micro-USB), which this firmware doesn't support.
+Check the listing before you buy: some shops also sell a version with two USB ports (USB-C and micro-USB) and an ST7789 screen, which this firmware doesn't support. The USB-C versions listed above have a single USB-C port and the ILI9341 screen, like the original.
 
 <sub>* Affiliate links: if you buy through them I get a small commission, at no extra cost to you. As an Amazon Associate I earn from qualifying purchases.</sub>
 
